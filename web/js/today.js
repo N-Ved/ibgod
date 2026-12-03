@@ -34,7 +34,7 @@ export function Today() {
     <div class="card hero">
       <div class="row wrap top">
         <div class="grow">
-          <div class="muted">${greeting()}${first ? ', ' + first : ''} · ${fmtDate(st.today, { year: true })}</div>
+          <div class="row wrap muted" style=${{ gap: '4px 14px' }}><span>${greeting()}${first ? ', ' + first : ''}</span><span>${fmtDate(st.today, { year: true })}</span></div>
           ${st.days_left > 0 ? html`<div class="big">${st.days_left} days</div><div class="muted">until your ${st.session} exams begin (${fmtDate(st.exam_start, { year: true, day: false })})</div>`
             : html`<div class="big">Exam season</div><div class="muted">Your ${st.session} exams have started. Sleep well, trust your preparation.</div>`}
         </div>

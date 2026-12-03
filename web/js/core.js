@@ -239,13 +239,18 @@ export function ResourceGroup({ title, items, empty }) {
 
 export function go(hash) { location.hash = hash; }
 
-export function applyTheme(theme) {
+export const PALETTES = [['ink', 'Ink', 'White paper, black, one teal'], ['newsprint', 'Newsprint', 'Warm paper, brick red'], ['concrete', 'Concrete', 'Warm grey, safety orange'], ['indigo', 'Indigo', 'The original IB God colour']];
+export function applyTheme(theme, palette) {
   const root = document.documentElement;
   if (theme === 'light' || theme === 'dark') root.dataset.theme = theme; else delete root.dataset.theme;
+  if (palette !== undefined) {
+    if (palette && palette !== 'ink' && PALETTES.some(([k]) => k === palette)) root.dataset.palette = palette; else delete root.dataset.palette;
+    try { localStorage.setItem('ibgod-look', JSON.stringify({ theme: theme || 'auto', palette: palette || 'ink' })); } catch (e) { /* private mode */ }
+  }
 }
 export async function refreshMe() {
   const me = await api('/api/me');
   store.set({ me });
-  applyTheme(me.settings.theme);
+  applyTheme(me.settings.theme, me.settings.palette || 'ink');
   return me;
 }

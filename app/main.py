@@ -339,6 +339,7 @@ class SettingsIn(BaseModel):
     exam_start: str | None = None
     clear_exam_start: bool = False
     theme: Literal["auto", "light", "dark"] | None = None
+    palette: Literal["ink", "newsprint", "concrete", "indigo"] | None = None
 
 
 @app.put("/api/settings")
@@ -350,7 +351,7 @@ def put_settings(body: SettingsIn, user: User = Depends(current_user)):
     with tx_for(user) as con:
         settings = auth.get_settings(con, user.username)
         before = json.dumps({k: settings.get(k) for k in ("session_month", "session_year", "weekly_minutes", "exam_start")}, sort_keys=True)
-        for k in ("session_month", "session_year", "weekly_minutes", "theme"):
+        for k in ("session_month", "session_year", "weekly_minutes", "theme", "palette"):
             v = getattr(body, k)
             if v is not None:
                 settings[k] = v

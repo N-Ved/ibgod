@@ -13,7 +13,7 @@ function SaveButton({ r }) {
     const res = await attempt(() => api(`/api/resources/${r.id}/mark`, { method: 'POST', body: { status: next } }));
     if (res) setMark(next === 'none' ? null : next);
   };
-  return html`<button class="btn ghost icon" aria-label=${mark ? 'Remove from saved' : 'Save for later'} title=${mark ? 'Saved' : 'Save for later'} onClick=${toggle} style=${{ color: mark ? 'var(--warn)' : 'var(--faint)' }}><${Icon} name="star" size=${17} /></button>`;
+  return html`<button class="btn ghost icon" aria-label=${mark ? 'Remove from saved' : 'Save for later'} title=${mark ? 'Saved' : 'Save for later'} onClick=${toggle} style=${{ color: mark ? 'var(--color-warn)' : 'var(--color-faint)' }}><${Icon} name="star" size=${17} /></button>`;
 }
 
 export function Library({ query }) {

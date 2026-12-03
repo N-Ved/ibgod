@@ -1,5 +1,5 @@
 // Settings: profile, exam session, weekly time, appearance, data controls and the admin panel.
-import { html, useState, api, store, useStore, useLoad, attempt, toast, Icon, Spinner, fmtHours, fmtSize, applyTheme, refreshMe } from './core.js';
+import { html, useState, api, store, useStore, useLoad, attempt, toast, Icon, Spinner, fmtHours, fmtSize, applyTheme, PALETTES, refreshMe } from './core.js';
 import { WeekEditor } from './onboarding.js';
 import { replanNow } from './today.js';
 
@@ -49,7 +49,9 @@ export function Settings() {
     else toast(msg || 'Saved.');
   };
   const theme = me.settings.theme || 'auto';
-  const setTheme = (t) => { applyTheme(t); save({ theme: t }, 'Appearance saved.'); };
+  const palette = me.settings.palette || 'ink';
+  const setTheme = (t) => { applyTheme(t, palette); save({ theme: t }, 'Appearance saved.'); };
+  const setPalette = (p) => { applyTheme(theme, p); save({ palette: p }, 'Colours saved.'); };
   const removeSubject = async (s) => {
     if (!confirm(`Remove ${s.name}? Its unfinished sessions are deleted; completed work is kept.`)) return;
     const res = await attempt(() => api(`/api/subjects/${encodeURIComponent(s.subject)}`, { method: 'DELETE' }));
@@ -93,7 +95,10 @@ export function Settings() {
     <div class="grid two">
       <div class="card stack">
         <div class="card-title"><${Icon} name="moon" /><h2>Appearance</h2></div>
-        <div class="seg">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => html`<button class=${theme === k ? 'on' : ''} onClick=${() => setTheme(k)}>${n}</button>`)}</div>
+        <div class="seg" role="group" aria-label="Light or dark">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => html`<button class=${theme === k ? 'on' : ''} aria-pressed=${theme === k} onClick=${() => setTheme(k)}>${n}</button>`)}</div>
+        <div class="field"><span class="label" id="st-pal">Colours</span>
+          <div class="palette-pick" role="group" aria-labelledby="st-pal">${PALETTES.map(([k, n, d]) => html`<button key=${k} class=${palette === k ? 'on' : ''} aria-pressed=${palette === k} title=${d} onClick=${() => setPalette(k)}>
+            <span class="pp-sample" data-palette=${k} aria-hidden="true"><i></i><i></i></span><span>${n}</span></button>`)}</div></div>
         <div class="hint">On a phone, use your browser's "Add to Home Screen" to install IB God like an app.</div>
       </div>
       <div class="card stack">

@@ -1,0 +1,139 @@
+/* IB God tokens: Hallmark Ink (default) plus the palettes a student can pick in Settings → Appearance.
+ * Light and dark come from one declaration each through light-dark(); data-theme pins one scheme,
+ * data-palette swaps the paper and the accent. Every colour and face in the app goes through this file. */
+
+@font-face { font-family: "Epilogue"; src: url("/fonts/epilogue-latin-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Epilogue"; src: url("/fonts/epilogue-latin-600.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Epilogue"; src: url("/fonts/epilogue-latin-700.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/fonts/ibm-plex-mono-latin-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+
+:root {
+  color-scheme: light dark;
+  /* shared scale (app range, ratio 1.2) */
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem; --text-4xl: 2.488rem;
+  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+
+  /* faces */
+  --font-display: "Epilogue", ui-sans-serif, system-ui, sans-serif; --font-body: var(--font-display);
+  --font-outlier: "IBM Plex Mono", ui-monospace, monospace;
+  --tracking-display: -0.03em; --display-weight: 700;
+
+  /* shape */
+  --radius-card: 12px; --radius-control: 10px; --radius-sm: 8px; --radius-pill: 999px; --rule-hair: 1px; --nav-w: 232px;
+
+}
+
+/* Ink (default): white paper, a black with no hue, one teal that means in.
+ * Also set on [data-palette] elements so the Settings swatches can show each palette in place. */
+:root, [data-palette="ink"] {
+  --color-paper: light-dark(oklch(99.5% 0.003 100), oklch(17% 0 0));
+  --color-paper-2: light-dark(oklch(97% 0.004 100), oklch(20.5% 0 0));
+  --color-paper-3: light-dark(oklch(94% 0.006 100), oklch(25% 0 0));
+  --color-ink: light-dark(oklch(16% 0 0), oklch(95% 0 0));
+  --color-ink-2: light-dark(oklch(28% 0 0), oklch(86% 0 0));
+  --color-muted: light-dark(oklch(44% 0 0), oklch(73% 0 0));
+  --color-faint: light-dark(oklch(52% 0 0), oklch(64% 0 0));
+  --color-rule: light-dark(oklch(89% 0.004 100), oklch(31% 0 0));
+  --color-rule-2: light-dark(oklch(93.5% 0.003 100), oklch(25% 0 0));
+  --color-accent: light-dark(oklch(50% 0.095 188), oklch(76% 0.1 188));
+  --color-accent-ink: light-dark(oklch(99.5% 0.003 100), oklch(17% 0 0));
+  --color-accent-soft: light-dark(oklch(93% 0.05 190), oklch(31% 0.05 190));
+  --color-accent-soft-ink: light-dark(oklch(27% 0.045 190), oklch(91% 0.05 190));
+  --color-action: var(--color-ink); --color-action-ink: var(--color-paper);
+
+  /* states the planner has logic for (over capacity, exam days, issue severity, checklist levels) */
+  --color-ok: var(--color-accent); --color-ok-soft: var(--color-accent-soft);
+  --color-warn: light-dark(oklch(52% 0.11 70), oklch(80% 0.12 80)); --color-warn-soft: light-dark(oklch(95.5% 0.045 85), oklch(29% 0.05 75));
+  --color-danger: light-dark(oklch(52% 0.17 25), oklch(73% 0.14 25)); --color-danger-soft: light-dark(oklch(95.5% 0.025 25), oklch(29% 0.06 25));
+  --color-info: light-dark(oklch(50% 0.1 250), oklch(76% 0.09 250)); --color-info-soft: light-dark(oklch(95.5% 0.025 250), oklch(28% 0.05 250));
+  --color-focus: var(--color-accent);
+  --color-scrim: oklch(12% 0 0 / 0.55);
+  --color-media: oklch(14% 0.004 100);
+  --color-on-strong: oklch(99.5% 0 0);
+
+  /* the five confidence steps, red to the accent */
+  --color-step-1: var(--color-danger); --color-step-2: light-dark(oklch(60% 0.14 50), oklch(75% 0.13 55));
+  --color-step-3: var(--color-warn); --color-step-4: light-dark(oklch(58% 0.12 140), oklch(78% 0.12 140)); --color-step-5: var(--color-accent);
+
+  /* the plan's time split: learning, topic questions, papers */
+  --color-split-a: var(--color-ink-2); --color-split-b: var(--color-accent); --color-split-c: var(--color-warn);
+
+  /* subject colours: ten quiet categorical hues, same lightness so none shouts */
+  --subj-0: light-dark(oklch(55% 0.13 285), oklch(74% 0.11 285));
+  --subj-1: light-dark(oklch(57% 0.1 190), oklch(76% 0.1 190));
+  --subj-2: light-dark(oklch(62% 0.14 55), oklch(77% 0.12 55));
+  --subj-3: light-dark(oklch(56% 0.16 15), oklch(74% 0.13 15));
+  --subj-4: light-dark(oklch(56% 0.12 250), oklch(75% 0.1 250));
+  --subj-5: light-dark(oklch(62% 0.13 135), oklch(78% 0.12 135));
+  --subj-6: light-dark(oklch(57% 0.14 320), oklch(75% 0.12 320));
+  --subj-7: light-dark(oklch(65% 0.12 90), oklch(80% 0.11 90));
+  --subj-8: light-dark(oklch(52% 0.02 260), oklch(72% 0.02 260));
+  --subj-9: light-dark(oklch(52% 0.09 170), oklch(72% 0.09 170));
+
+  --shadow-float: 0 20px 44px light-dark(oklch(20% 0 0 / 0.16), oklch(0% 0 0 / 0.5));
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* Newsprint: pale newsprint stock, warm black, one dried-brick signal */
+:root[data-palette="newsprint"], [data-palette="newsprint"] {
+  --color-paper: light-dark(oklch(95.5% 0.012 85), oklch(19% 0.008 70));
+  --color-paper-2: light-dark(oklch(93% 0.014 85), oklch(22.5% 0.009 70));
+  --color-paper-3: light-dark(oklch(89.5% 0.016 85), oklch(27% 0.01 70));
+  --color-ink: light-dark(oklch(20% 0.015 60), oklch(94% 0.012 85));
+  --color-ink-2: light-dark(oklch(30% 0.014 60), oklch(86% 0.012 85));
+  --color-muted: light-dark(oklch(44% 0.012 65), oklch(74% 0.012 80));
+  --color-faint: light-dark(oklch(51% 0.012 65), oklch(65% 0.012 80));
+  --color-rule: light-dark(oklch(84% 0.016 80), oklch(33% 0.01 70));
+  --color-rule-2: light-dark(oklch(89% 0.014 82), oklch(27% 0.01 70));
+  --color-accent: light-dark(oklch(48% 0.13 35), oklch(74% 0.12 40));
+  --color-accent-ink: light-dark(oklch(96% 0.012 85), oklch(19% 0.008 70));
+  --color-accent-soft: light-dark(oklch(91% 0.04 45), oklch(31% 0.06 35));
+  --color-accent-soft-ink: light-dark(oklch(33% 0.09 35), oklch(91% 0.04 45));
+  --color-ok: light-dark(oklch(48% 0.09 150), oklch(76% 0.1 150)); --color-ok-soft: light-dark(oklch(92% 0.04 150), oklch(29% 0.05 150));
+  --color-step-5: var(--color-ok);
+}
+
+/* Concrete: warm grey paper, near-black ink, one safety orange */
+:root[data-palette="concrete"], [data-palette="concrete"] {
+  --color-paper: light-dark(oklch(93.5% 0.005 80), oklch(19% 0.004 60));
+  --color-paper-2: light-dark(oklch(91% 0.006 80), oklch(22.5% 0.004 60));
+  --color-paper-3: light-dark(oklch(87.5% 0.007 80), oklch(27% 0.005 60));
+  --color-ink: light-dark(oklch(18% 0.005 60), oklch(95% 0.004 80));
+  --color-ink-2: light-dark(oklch(28% 0.005 60), oklch(87% 0.004 80));
+  --color-muted: light-dark(oklch(42% 0.006 60), oklch(74% 0.005 80));
+  --color-faint: light-dark(oklch(49% 0.006 60), oklch(65% 0.005 80));
+  --color-rule: light-dark(oklch(82% 0.007 80), oklch(33% 0.005 60));
+  --color-rule-2: light-dark(oklch(87% 0.006 80), oklch(27% 0.005 60));
+  --color-accent: light-dark(oklch(54% 0.17 45), oklch(74% 0.16 55));
+  --color-accent-ink: light-dark(oklch(99% 0 0), oklch(18% 0.005 60));
+  --color-accent-soft: light-dark(oklch(91% 0.05 55), oklch(31% 0.07 50));
+  --color-accent-soft-ink: light-dark(oklch(36% 0.11 45), oklch(91% 0.05 60));
+  --color-ok: light-dark(oklch(48% 0.09 155), oklch(76% 0.1 155)); --color-ok-soft: light-dark(oklch(91% 0.04 155), oklch(29% 0.05 155));
+  --color-step-5: var(--color-ok);
+}
+
+/* Indigo: the original IB God colour, flat, on a cool white */
+:root[data-palette="indigo"], [data-palette="indigo"] {
+  --color-paper: light-dark(oklch(98.5% 0.004 270), oklch(17% 0.01 270));
+  --color-paper-2: light-dark(oklch(96.5% 0.006 270), oklch(20.5% 0.012 270));
+  --color-paper-3: light-dark(oklch(93.5% 0.009 270), oklch(25% 0.014 270));
+  --color-ink: light-dark(oklch(19% 0.02 270), oklch(95% 0.008 270));
+  --color-ink-2: light-dark(oklch(29% 0.02 270), oklch(87% 0.008 270));
+  --color-muted: light-dark(oklch(45% 0.02 270), oklch(74% 0.015 270));
+  --color-faint: light-dark(oklch(52% 0.02 270), oklch(65% 0.015 270));
+  --color-rule: light-dark(oklch(90% 0.01 270), oklch(31% 0.015 270));
+  --color-rule-2: light-dark(oklch(94% 0.007 270), oklch(25% 0.013 270));
+  --color-accent: light-dark(oklch(51% 0.22 277), oklch(73% 0.15 280));
+  --color-accent-ink: light-dark(oklch(99% 0 0), oklch(17% 0.01 270));
+  --color-accent-soft: light-dark(oklch(94.5% 0.03 277), oklch(30% 0.08 277));
+  --color-accent-soft-ink: light-dark(oklch(38% 0.17 277), oklch(91% 0.04 277));
+  --color-action: var(--color-accent); --color-action-ink: var(--color-accent-ink);
+  --color-ok: light-dark(oklch(52% 0.11 160), oklch(77% 0.12 160)); --color-ok-soft: light-dark(oklch(94% 0.04 160), oklch(29% 0.05 160));
+  --color-step-5: var(--color-ok);
+}

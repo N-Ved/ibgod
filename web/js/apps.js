@@ -19,7 +19,7 @@ export function Apps() {
   return html`<div class="page">
     <div class="page-head"><div class="grow"><h1>Apps</h1><div class="sub">Everything on this server that your account can open. They all use the same sign-in.</div></div></div>
     ${error ? html`<${ErrorBox} error=${error} retry=${reload} />` : !data ? html`<${Spinner} label="Checking what you can open" />` : html`
-      <div class="app-grid">${data.apps.map((a) => html`<a class="app-card" key=${a.key} href=${a.url} target="_blank" rel="noopener" style=${{ '--app': a.color || 'var(--primary)' }}>
+      <div class="app-grid">${data.apps.map((a) => html`<a class="app-card" key=${a.key} href=${a.url} target="_blank" rel="noopener" style=${{ '--app': a.color || 'var(--color-accent)' }}>
         <span class="app-icon"><${Glyph} name=${a.icon} /></span>
         <span class="app-text"><span class="app-name">${a.name}</span><span class="app-desc">${a.description}</span></span>
         <span class="app-go"><${Icon} name="right" size=${18} /></span>
