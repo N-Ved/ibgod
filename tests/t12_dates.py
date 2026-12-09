@@ -117,6 +117,33 @@ s, ex = get("/api/export")
 check("export includes dates", s == 200 and len(ex["events"]) == 1)
 s, other = call("DELETE", "/api/events/999999")
 check("unknown id is 404", s == 404)
+# "Finish new content by": all learning and topic practice before it, papers after it.
+s, me = call("PUT", "/api/settings", {"content_deadline": (today + timedelta(days=30)).isoformat()})
+check("set content deadline", s == 200 and me["replan_suggested"] and me["me"]["settings"]["content_deadline"] == (today + timedelta(days=30)).isoformat(), me)
+cd = (today + timedelta(days=30)).isoformat()
+check("content after the deadline is flagged before re-plan", any("new-content session" in i["title"] for i in me["issues"]["issues"]), [i["title"] for i in me["issues"]["issues"]][:6])
+s, rp = post("/api/plan/replan", {"keep_pinned": True})
+ts = tasks_between(today, date(today.year + 1, 6, 1))
+content = [t for t in ts if t["kind"] in ("learn", "practice") and t["status"] == "todo"]
+check("there is new content to learn", len(content) > 20, len(content))
+check("all new content is on or before the deadline", all(t["date"] <= cd for t in content), sorted(t["date"] for t in content)[-3:])
+papers = [t for t in ts if t["kind"] == "paper"]
+check("timed papers start after the deadline", papers and min(t["date"] for t in papers) > cd, min((t["date"] for t in papers), default=None))
+check("revision continues after the deadline", sum(1 for t in ts if t["kind"] == "review" and t["date"] > cd) > 10)
+s, pl = get(f"/api/plan?start={today.isoformat()}&days=7")
+cdrop = rp["summary"].get("content_dropped", 0)
+check("content that does not fit is reported, never silently lost",
+      (cdrop == 0) or any(i["title"].startswith("The syllabus does not fit") and str(cdrop) in i["detail"] for i in pl["issues"]), (cdrop, [i["title"] for i in pl["issues"]]))
+check("no content-after-deadline issue after re-plan", not any("new-content session" in i["title"] for i in pl["issues"]), [i["title"] for i in pl["issues"]])
+# More time before the deadline: everything fits.
+for k in range(30):
+    call("PUT", f"/api/days/{(today + timedelta(days=k)).isoformat()}", {"minutes": 600})
+s, rp = post("/api/plan/replan", {"keep_pinned": True})
+check("with enough time nothing is dropped", rp["summary"].get("content_dropped", 0) == 0, rp["summary"].get("content_dropped"))
+s, me = call("PUT", "/api/settings", {"clear_content_deadline": True})
+check("clear content deadline", s == 200 and me["me"]["settings"].get("content_deadline") is None)
+s, bad = call("PUT", "/api/settings", {"content_deadline": "2027-13-01"})
+check("invalid content deadline refused", s == 422)
 reset()
 print(f"\n{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

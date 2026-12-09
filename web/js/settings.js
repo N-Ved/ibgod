@@ -1,5 +1,5 @@
 // Settings: profile, exam session, weekly time, appearance, data controls and the admin panel.
-import { html, useState, api, store, useStore, useLoad, attempt, toast, Icon, Spinner, fmtHours, fmtSize, applyTheme, PALETTES, refreshMe } from './core.js';
+import { html, useState, api, store, useStore, useLoad, attempt, toast, Icon, Spinner, Modal, fmtHours, fmtSize, fmtDate, plural, applyTheme, PALETTES, refreshMe } from './core.js';
 import { WeekEditor } from './onboarding.js';
 import { replanNow } from './today.js';
 
@@ -26,12 +26,68 @@ function Admin() {
   </div>`;
 }
 
+function PlanSource() {
+  const { me } = useStore();
+  const custom = me.settings.plan_mode === 'custom';
+  const [check, setCheck] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const pick = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    let plan;
+    try { plan = JSON.parse(await f.text()); } catch { toast('That file is not a plan file (not valid JSON).', { error: true }); return; }
+    setBusy(true);
+    const res = await attempt(() => api('/api/plan/import?dry_run=true', { method: 'POST', body: plan }));
+    setBusy(false);
+    if (res) setCheck({ plan, name: f.name, ...res });
+  };
+  const load = async () => {
+    setBusy(true);
+    const res = await attempt(() => api('/api/plan/import', { method: 'POST', body: check.plan }));
+    setBusy(false);
+    if (!res) return;
+    store.set({ me: res.me, issueCount: res.issues.length });
+    setCheck(null);
+    toast(`Plan loaded: ${res.summary.tasks} sessions from ${fmtDate(res.summary.first)} to ${fmtDate(res.summary.last, { year: true })}.`, { ms: 8000 });
+  };
+  const toAuto = async () => {
+    if (!confirm('Switch to automatic planning? IB God rebuilds your plan from today. Completed work and tasks you added yourself are kept; the rest of the hand-made plan is replaced.')) return;
+    setBusy(true);
+    const res = await attempt(() => api('/api/plan/mode', { method: 'POST', body: { mode: 'auto' } }));
+    setBusy(false);
+    if (res) { store.set({ me: res.me, issueCount: res.issues.length }); toast(`Automatic planning is on: ${res.summary.tasks} sessions scheduled.`); }
+  };
+  const s = check && check.summary;
+  return html`<div class="card stack">
+    <div class="card-title"><${Icon} name="calendar" /><h2 class="grow">Plan source</h2><span class=${'chip ' + (custom ? 'info' : '')}>${custom ? 'Hand-made plan' : 'Automatic'}</span></div>
+    <p class="small">${custom
+      ? 'Your plan was written by hand and loaded from a plan file. Re-plan only moves missed sessions forward; nothing else is rebuilt.'
+      : 'IB God builds your plan from your checklist, grades, time and key dates, and rebuilds it when you re-plan.'}</p>
+    <div class="row wrap">
+      <a class="btn" href="/api/plan/brief" download><${Icon} name="file" size=${16} /> Planning brief</a>
+      <a class="btn" href="/api/plan/export" download><${Icon} name="file" size=${16} /> Export plan</a>
+      <label class=${'btn' + (busy ? ' disabled' : '')}><${Icon} name="plus" size=${16} /> Load a plan file<input type="file" accept=".json,application/json" hidden disabled=${busy} onChange=${pick} /></label>
+      ${custom ? html`<button class="btn" disabled=${busy} onClick=${toAuto}>Switch to automatic</button>` : null}
+    </div>
+    <div class="hint">The planning brief has everything needed to write a plan by hand: your time per day, checklist, unused past papers and key dates. A plan file lists sessions by date; the brief describes the format. Export gives your current plan in the same format, so you can edit it and load it back.</div>
+    ${check ? html`<${Modal} title=${'Load ' + check.name + '?'} onClose=${() => setCheck(null)} wide=${true} footer=${html`<button class="btn" onClick=${() => setCheck(null)}>Cancel</button>${check.ok ? html`<button class="btn primary" disabled=${busy} onClick=${load}>${busy ? html`<span class="spinner"></span> Loading…` : 'Load plan'}</button>` : null}`}>
+      ${check.ok ? html`<p>${plural(s.tasks, 'session')} (${fmtHours(s.minutes)}) from ${fmtDate(s.first)} to ${fmtDate(s.last, { year: true })}, including ${plural(s.papers, 'past paper')}${s.days_changed ? html`, and new study time on ${plural(s.days_changed, 'day')}` : null}.</p>
+        <p class="small muted">It replaces the ${plural(s.replaces, 'unfinished session')} in your plan now. Completed work and tasks you added yourself are kept. Re-plan then only catches up missed sessions.</p>`
+      : html`<div class="banner danger"><${Icon} name="alert" /><div class="grow">This file cannot be loaded: ${plural(check.error_count, 'problem')}. Nothing was changed.</div></div>
+        <ul class="small">${check.errors.map((e) => html`<li>${e}</li>`)}</ul>`}
+      ${check.warnings.length ? html`<details><summary class="small">${plural(check.warning_count, 'warning')}</summary><ul class="small muted">${check.warnings.map((w) => html`<li>${w}</li>`)}</ul></details>` : null}
+    <//>` : null}
+  </div>`;
+}
+
 export function Settings() {
   const { me } = useStore();
   const [name, setName] = useState(me.display_name || '');
   const [month, setMonth] = useState(me.settings.session_month || 'May');
   const [year, setYear] = useState(me.settings.session_year || new Date().getFullYear() + 1);
   const [examStart, setExamStart] = useState(me.settings.exam_start || '');
+  const [contentBy, setContentBy] = useState(me.settings.content_deadline || '');
   const [week, setWeek] = useState(me.settings.weekly_minutes || [90, 90, 90, 90, 0, 180, 180]);
   const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,8 +130,10 @@ export function Settings() {
           <div class="seg">${['May', 'November'].map((m) => html`<button class=${month === m ? 'on' : ''} onClick=${() => setMonth(m)}>${m}</button>`)}</div>
           <div class="seg">${years.map((y) => html`<button class=${Number(year) === y ? 'on' : ''} onClick=${() => setYear(y)}>${y}</button>`)}</div></div></div>
         <div class="field"><label for="st-exam">First exam date (optional)</label><input id="st-exam" class="input" type="date" value=${examStart} onInput=${(e) => setExamStart(e.target.value)} />
-          <div class="hint">By default the plan runs to the usual start of the session (27 April or 27 October). Enter your school's first exam date for accuracy. Per-subject dates are set on each subject page.</div></div>
-        <button class="btn primary" disabled=${busy} onClick=${() => save({ display_name: name.trim() || null, session_month: month, session_year: Number(year), ...(examStart ? { exam_start: examStart } : { clear_exam_start: true }) }, 'Profile saved.')}>Save</button>
+          <div class="hint">By default the plan runs to the usual start of the session (27 April or 27 October). Enter your school's first exam date for accuracy. Your exam papers in <a href="#/dates">Key dates</a> set each subject's end.</div></div>
+        <div class="field"><label for="st-content">Finish new content by (optional)</label><input id="st-content" class="input" type="date" value=${contentBy} onInput=${(e) => setContentBy(e.target.value)} />
+          <div class="hint">Every topic you have not yet revised is learned and practised before this date. After it, your plan has only revision and past papers (plus test prep and coursework). Leave empty to spread new content up to the exams.</div></div>
+        <button class="btn primary" disabled=${busy} onClick=${() => save({ display_name: name.trim() || null, session_month: month, session_year: Number(year), ...(examStart ? { exam_start: examStart } : { clear_exam_start: true }), ...(contentBy ? { content_deadline: contentBy } : { clear_content_deadline: true }) }, 'Profile saved.')}>Save</button>
       </div>
 
       <div class="card stack">
@@ -85,6 +143,8 @@ export function Settings() {
         <div class="hint">For one-off changes (a trip, a free day), tap that day's header in the Plan instead.</div>
       </div>
     </div>
+
+    <${PlanSource} />
 
     <div class="card stack">
       <div class="card-title"><${Icon} name="target" /><h2 class="grow">Subjects</h2><a class="btn sm" href="#/setup"><${Icon} name="pen" size=${14} /> Edit subjects, levels and textbooks</a></div>

@@ -166,12 +166,14 @@ def _sitting_label(g: dict) -> str:
 
 
 def _subject_drafts(con: sqlite3.Connection, username: str, profile: dict, sub: dict, n_days: int, budget: int, resolved: set[tuple], done_papers: dict[str, int],
-                    maxcap: int = 180) -> tuple[list[Draft], dict]:
+                    maxcap: int = 180, content_last: int | None = None) -> tuple[list[Draft], dict]:
     """All tasks a subject should get, shaped by its grade band and fitted to its minute budget. Returns (drafts, summary).
 
     The budget is split the way the grade band recommends (content / topic practice / timed papers):
     a student on a 3 spends most of it learning content, a student on a 6 spends most of it on papers.
     Nothing is generated beyond the budget: when time is short the programme gets thinner, not the days longer.
+    content_last: the student's "finish new content by" day (index). Learning and topic practice must be done by then;
+    afterwards the subject gets only revision (spaced reviews, mixed practice) and timed papers.
     """
     s = catalog.get_subject(sub["subject"])
     if not s or n_days <= 0:
@@ -334,6 +336,8 @@ def _subject_drafts(con: sqlite3.Connection, username: str, profile: dict, sub: 
     if n_days < 28:
         f_end = min(0.88, f_end + 0.1)
     drafts: list[Draft] = []
+    c_last = last if content_last is None else max(0, min(last, content_last))
+    c_end = f_end * last if content_last is None else 0.92 * c_last  # where the last topic is first learned
     tips = {"learn": "Read actively: try a few questions first, explain each idea in your own words, and finish with a 5-minute brain dump from memory.",
             "work_learn": "Read actively with a pencil: mark key passages, techniques and recurring images, and note how the work connects to the global issues and themes you might write about. Finish by listing 5 quotations you want to remember.",
             "work_consolidate": "You have read this in class. Re-read the key passages, then from memory list its main themes, techniques and 5 quotations, and fill the gaps from your notes.",
@@ -352,18 +356,20 @@ def _subject_drafts(con: sqlite3.Connection, username: str, profile: dict, sub: 
         code = t["code"]
         tname = t["name"] if t.get("work") else (f"{code} {t['name']}" if code and not t["name"].startswith(code) else t["name"])
         wk = t.get("work")
-        ideal_day = early[code] if code in early else int((i / n) * f_end * last)
+        ideal_day = early[code] if code in early else int((i / n) * c_end)
         parent: Draft | None = None
         if code in learn:
             if wk:
                 verb, tip = ("Re-read key passages", tips["work_consolidate"]) if t["coverage"] == 1 else ("Read and annotate", tips["work_learn"])
             else:
                 verb, tip = ("Consolidate", tips["consolidate"]) if t["coverage"] == 1 else ("Learn", tips["learn"])
-            parent = Draft(key, "learn", f"{verb}: {tname}", learn[code], ideal_day, tip, code, {"phase": "content"}, last=last)
+            # With a content deadline, learning stops a day early so its practice still has a day before the deadline.
+            p_last = max(0, c_last - 1) if content_last is not None and code in practice else c_last
+            parent = Draft(key, "learn", f"{verb}: {tname}", learn[code], min(ideal_day, p_last), tip, code, {"phase": "content"}, last=p_last)
             drafts.append(parent)
         if code in practice:
-            pr = Draft(key, "practice", f"{'Write about' if wk else 'Practise'}: {tname}", practice[code], ideal_day + 1,
-                       tips["work_practice"] if wk else tips["practice" if parent else "practice_cold"], code, {"phase": "content"}, last=last)
+            pr = Draft(key, "practice", f"{'Write about' if wk else 'Practise'}: {tname}", practice[code], min(ideal_day + 1, c_last),
+                       tips["work_practice"] if wk else tips["practice" if parent else "practice_cold"], code, {"phase": "content"}, last=c_last)
             if parent:
                 parent.children.append((1, pr))
             else:
@@ -376,12 +382,12 @@ def _subject_drafts(con: sqlite3.Connection, username: str, profile: dict, sub: 
             else:
                 drafts.append(rv)
     for ucode, uname, rnd, pos in unit_reviews:
-        base_day = int(((pos + 1) / n) * f_end * last)
+        base_day = int(((pos + 1) / n) * c_end)
         rv = Draft(key, "review", f"Review: {uname}", 20, base_day + unit_gaps[rnd - 1], tips["review"], f"unit:{ucode}", {"phase": "review", "n": rnd}, last=last)
         rv.earliest = min(last, base_day + 1)
         drafts.append(rv)
     for j, (ucode, uname, m) in enumerate(unit_practice):
-        drafts.append(Draft(key, "practice", f"Practise: {uname}", m, int(((j + 0.5) / len(unit_practice)) * f_end * last), tips["practice_cold"], f"unit:{ucode}", {"phase": "content"}, last=last))
+        drafts.append(Draft(key, "practice", f"Practise: {uname}", m, int(((j + 0.5) / len(unit_practice)) * c_end), tips["practice_cold"], f"unit:{ucode}", {"phase": "content"}, last=c_last))
 
     # Timed papers: spread from once content is mostly covered until just before exams, newest last.
     jobs = []
@@ -397,6 +403,8 @@ def _subject_drafts(con: sqlite3.Connection, username: str, profile: dict, sub: 
     f0 = 0.15 if cur >= 6 else max(0.3, f_end * 0.6)
     if n_days < 21:
         f0 = 0.2
+    if content_last is not None and last > 0:
+        f0 = max(f0, min(0.8, (content_last + 1) / last))  # papers once the whole syllabus has been met
     for j, (kk, c, g) in enumerate(jobs):
         f = f0 + (0.94 - f0) * (j + 0.5) / max(1, len(jobs))
         label = f"{name} {c['name']}" + (f" · {_sitting_label(g)}" if g else "")
@@ -462,6 +470,9 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
     today = today or today_local()
     access.bind(con, username)  # only papers this user may open are scheduled
     profile = load_profile(con, username)
+    if profile["settings"].get("plan_mode") == "custom":
+        from . import planfile  # a hand-made plan is never rebuilt: missed sessions move forward instead
+        return planfile.catch_up(con, username, today)
     subs = profile["subjects"]
     start = max(today, parse_date(profile["settings"].get("start_date")) or today)
     ends = {s["subject"]: subject_end(profile, s) for s in subs}
@@ -551,11 +562,25 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
                 return i
         return None
 
+    def room_after(i: int, d: Draft, kids: list[Draft]) -> bool:
+        """Would each follow-up of d still find a day between i and its deadline if d went on day i?"""
+        used[i] += d.minutes
+        try:
+            return all(any(fits(k, c, False) for k in range(i, c.last + 1)) for c in kids)
+        finally:
+            used[i] -= d.minutes
+
     def commit(d: Draft, ideal: int, queue: list | None = None) -> None:
         nonlocal seq
         i = place(d, ideal)
+        kids = [c for _, c in d.children if c.meta.get("phase") == "content" and c.last <= d.last + 1]
+        if i is not None and kids and d.meta.get("phase") == "content" and not room_after(i, d, kids):
+            # Content tied to a deadline: learning on the last free day would leave its practice nowhere to go, so learn earlier.
+            i = next((j for j in range(i - 1, max(0, d.earliest) - 1, -1) if fits(j, d, False) and room_after(j, d, kids)), i)
         if i is None:
             summary["dropped"] += 1 + len(d.children)
+            if d.meta.get("phase") == "content":
+                summary["content_dropped"] = summary.get("content_dropped", 0) + 1 + sum(1 for _, c in d.children if c.meta.get("phase") == "content")
             return
         used[i] += d.minutes
         per_subject_day[(i, d.subject)] = per_subject_day.get((i, d.subject), 0) + 1
@@ -625,6 +650,7 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
         commit(d, d.ideal)
 
     weights = {s["subject"]: subject_weight(s) for s in subs}
+    content_by = parse_date(profile["settings"].get("content_deadline"))
     # Each day's free time is shared by the subjects still being revised that day, in proportion to their weights: once a
     # subject's exams are over, the days left belong to the subjects whose exams are later.
     end_i = {s["subject"]: idx[ends[s["subject"]]] for s in subs if ends[s["subject"]] >= start}
@@ -639,7 +665,8 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
         n_days = idx[end] + 1
         maxcap = max((cap[days[i]] for i in range(n_days)), default=0)
         budget = int(0.9 * weights[s["subject"]] * sum(share[:n_days]))
-        drafts, info = _subject_drafts(con, username, profile, s, n_days, budget, resolved, done_papers.get(s["subject"], {}), maxcap)
+        c_last = (content_by - start).days if content_by and content_by >= start and (content_by - start).days < n_days - 1 else None
+        drafts, info = _subject_drafts(con, username, profile, s, n_days, budget, resolved, done_papers.get(s["subject"], {}), maxcap, c_last)
         # Drafts are placed by how far through the subject's calendar they sit. Map that to how far through its study
         # time instead, so holidays and free days carry more of the work and busy school weeks less. Final reviews stay
         # where they are: they belong to the last days.
@@ -649,14 +676,18 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
             cum.append(run)
         last = n_days - 1
         if last > 0 and cum[-1] > 0:
-            def warp(x: int) -> int:
-                x = max(0, min(last, x))
-                return min(last, bisect.bisect_left(cum, cum[-1] * x / last))
+            def warp(x: int, up: int) -> int:
+                if up <= 0 or cum[up] <= 0:
+                    return max(0, min(up, x))
+                x = max(0, min(up, x))
+                return min(up, bisect.bisect_left(cum, cum[up] * x / up))
             for d in drafts:
                 if d.kind != "final":
-                    d.ideal = warp(d.ideal)
+                    # New content is spread over the time before the content deadline, everything else over the whole window.
+                    up = c_last if (c_last is not None and d.meta.get("phase") == "content") else last
+                    d.ideal = warp(d.ideal, up)
                     if d.earliest:
-                        d.earliest = warp(d.earliest)
+                        d.earliest = warp(d.earliest, up)
         summary["subjects"][s["subject"]] = info
         all_drafts += drafts
 
@@ -664,9 +695,16 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
     big = sorted((d for d in all_drafts if d.kind in ("final", "paper", "coursework")), key=lambda d: (0 if d.kind == "final" else 1, d.ideal))
     for d in big:
         commit(d, max(0, min(d.ideal, d.last)))
+    # With a finish-new-content date, the syllabus claims its days before revision does: learning and its practice are
+    # placed first (with their follow-ups), so nothing new is crowded out of the time before the deadline.
+    content_first = sorted((d for d in all_drafts if content_by and d.meta.get("phase") == "content" and d.kind not in ("final", "paper", "coursework")),
+                           key=lambda d: (d.ideal, KIND_ORDER.get(d.kind, 9)))
+    for d in content_first:
+        commit(d, max(0, min(d.ideal, d.last)))
+    first_ids = {id(d) for d in content_first}
     heap: list[tuple[int, int, int, Draft]] = []
     for d in all_drafts:
-        if d.kind not in ("final", "paper", "coursework"):
+        if d.kind not in ("final", "paper", "coursework") and id(d) not in first_ids:
             heapq.heappush(heap, (max(0, min(d.ideal, d.last)), KIND_ORDER.get(d.kind, 9), seq, d))
             seq += 1
     while heap:
@@ -764,6 +802,24 @@ def evaluate(con: sqlite3.Connection, username: str, today: date | None = None) 
         if end and d and d > end:
             add(f"afterexam:{t['id']}:{t['date']}", "high", f"Scheduled after the exam: {t['title']}", f"{sname(t['subject'])} exams begin {(end + timedelta(days=1)).strftime('%d %b %Y')}; this task is dated {d.strftime('%d %b')}.",
                 "Move it earlier or delete it.", ident=f"afterexam:{t['id']}", date=t["date"], task_ids=[t["id"]], subject=t["subject"])
+
+    # The student's own "finish new content by" date: learning and topic practice after it break their plan.
+    content_by = parse_date(profile["settings"].get("content_deadline"))
+    if content_by:
+        late = [t for t in future if t["kind"] in ("learn", "practice") and t["date"] > content_by.isoformat()]
+        if late:
+            add(f"content:{len(late)}:{late[0]['date']}", "medium", f"{len(late)} new-content session{'s' if len(late) != 1 else ''} after {content_by.strftime('%d %b')}",
+                f"You want to finish learning the syllabus by {content_by.strftime('%a %d %b')}, but {len(late)} learning or topic-practice session{'s are' if len(late) != 1 else ' is'} planned later, the first on {parse_date(late[0]['date']).strftime('%d %b')}.",
+                "Re-plan, or add study time before the deadline. If time really is short, move the deadline in Settings.", ident="content", amount=len(late), action="replan",
+                date=late[0]["date"], task_ids=[t["id"] for t in late[:50]])
+
+    plan_info = db.get_meta(con, f"plan:{username}", {}) or {}
+    if content_by and plan_info.get("content_dropped") and content_by >= today:
+        n_cd = plan_info["content_dropped"]
+        add(f"contentfit:{n_cd}:{content_by.isoformat()}", "high", f"The syllabus does not fit before {content_by.strftime('%d %b')}",
+            f"{n_cd} learning or topic-practice session{'s' if n_cd != 1 else ''} could not be placed before your finish-new-content date, so {'they are' if n_cd != 1 else 'it is'} missing from the plan.",
+            "Add study time on days before the deadline (tap a day in the Plan), tick topics you already know in the checklists, or move the deadline later in Settings. Then re-plan.",
+            ident="contentfit", amount=n_cd, action="replan")
 
     # Key dates: preparation that is missing, or that has slipped onto or past the date.
     ev_by_id = {e["id"]: e for e in profile["events"]}

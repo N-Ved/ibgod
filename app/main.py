@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from . import access, advice, apps, auth, backup, catalog, config, db, indexer, planner, search, works
+from . import access, advice, apps, auth, backup, catalog, config, db, indexer, planfile, planner, search, works
 from .auth import User, current_user
 from .knowledge import FAMILY_TIPS, GRADE_BANDS, TECHNIQUES
 
@@ -338,6 +338,8 @@ class SettingsIn(BaseModel):
     weekly_minutes: list[int] | None = Field(default=None, min_length=7, max_length=7)
     exam_start: str | None = None
     clear_exam_start: bool = False
+    content_deadline: str | None = None
+    clear_content_deadline: bool = False
     theme: Literal["auto", "light", "dark"] | None = None
     palette: Literal["ink", "newsprint", "concrete", "indigo"] | None = None
 
@@ -348,9 +350,12 @@ def put_settings(body: SettingsIn, user: User = Depends(current_user)):
         raise HTTPException(422, "Minutes per day must be between 0 and 720")
     if body.exam_start:
         check_date(body.exam_start)
+    if body.content_deadline:
+        check_date(body.content_deadline)
+    plan_keys = ("session_month", "session_year", "weekly_minutes", "exam_start", "content_deadline")
     with tx_for(user) as con:
         settings = auth.get_settings(con, user.username)
-        before = json.dumps({k: settings.get(k) for k in ("session_month", "session_year", "weekly_minutes", "exam_start")}, sort_keys=True)
+        before = json.dumps({k: settings.get(k) for k in plan_keys}, sort_keys=True)
         for k in ("session_month", "session_year", "weekly_minutes", "theme", "palette"):
             v = getattr(body, k)
             if v is not None:
@@ -359,9 +364,13 @@ def put_settings(body: SettingsIn, user: User = Depends(current_user)):
             settings["exam_start"] = body.exam_start
         elif body.clear_exam_start:
             settings["exam_start"] = None
+        if body.content_deadline:
+            settings["content_deadline"] = body.content_deadline
+        elif body.clear_content_deadline:
+            settings["content_deadline"] = None
         name = _clean_text(body.display_name, 80)
         con.execute("UPDATE users SET settings=?, display_name=COALESCE(?, display_name) WHERE username=?", (json.dumps(settings), name, user.username))
-        after = json.dumps({k: settings.get(k) for k in ("session_month", "session_year", "weekly_minutes", "exam_start")}, sort_keys=True)
+        after = json.dumps({k: settings.get(k) for k in plan_keys}, sort_keys=True)
         issues = planner.evaluate(con, user.username)
     return {"me": me_payload(user), "replan_suggested": before != after, "issues": issues}
 
@@ -814,6 +823,60 @@ def replan(body: ReplanIn, user: User = Depends(current_user)):
         summary = planner.generate(con, user.username, keep_pinned=body.keep_pinned)
         issues = planner.evaluate(con, user.username)
     return {"summary": summary, "issues": issues["issues"], "dismissed": issues["dismissed"]}
+
+
+@app.get("/api/plan/brief")
+def plan_brief(user: User = Depends(current_user)):
+    """Everything needed to write a plan by hand (time per day, checklist, unused papers, key dates)."""
+    with tx_for(user) as con:
+        out = planfile.brief(con, user.username)
+    return JSONResponse(out, headers={"Content-Disposition": f'attachment; filename="ibgod-brief-{user.username}.json"'})
+
+
+@app.get("/api/plan/export")
+def plan_export(user: User = Depends(current_user)):
+    with tx_for(user) as con:
+        out = planfile.export(con, user.username)
+    return JSONResponse(out, headers={"Content-Disposition": f'attachment; filename="ibgod-plan-{user.username}.json"'})
+
+
+@app.post("/api/plan/import")
+async def plan_import(request: Request, dry_run: bool = False, user: User = Depends(current_user)):
+    """Load a hand-made plan file. With dry_run, only check it and report what would change."""
+    auth.rate_limit(user.username, "plan-import", 30, 3600)
+    raw = await request.body()
+    if len(raw) > 3_000_000:
+        raise HTTPException(413, "The plan file is too large (3 MB at most)")
+    try:
+        plan = json.loads(raw)
+    except ValueError:
+        raise HTTPException(422, "The file is not valid JSON")
+    with tx_for(user) as con:
+        try:
+            if dry_run:
+                res = planfile.check(con, user.username, plan)
+                replaced = con.execute("SELECT COUNT(*) FROM tasks WHERE username=? AND status='todo' AND origin<>'manual'", (user.username,)).fetchone()[0]
+                return {"ok": not res["errors"], "errors": res["errors"][:50], "error_count": len(res["errors"]), "warnings": res["warnings"][:50],
+                        "warning_count": len(res["warnings"]), "summary": {**res["summary"], "replaces": replaced}}
+            res = planfile.load(con, user.username, plan)
+        except planfile.PlanError as e:
+            raise HTTPException(422, "The plan file has problems: " + "; ".join(e.errors[:3]) + (f" (and {len(e.errors) - 3} more)" if len(e.errors) > 3 else ""))
+        issues = planner.evaluate(con, user.username)
+    return {"ok": True, "summary": res, "issues": issues["issues"], "dismissed": issues["dismissed"], "me": me_payload(user)}
+
+
+class PlanModeIn(BaseModel):
+    mode: Literal["auto", "custom"]
+
+
+@app.post("/api/plan/mode")
+def plan_mode(body: PlanModeIn, user: User = Depends(current_user)):
+    """Switch between the automatic planner and a hand-made plan. Going back to automatic rebuilds the plan."""
+    with tx_for(user) as con:
+        planfile.set_mode(con, user.username, body.mode)
+        summary = planner.generate(con, user.username, keep_pinned=True) if body.mode == "auto" else None
+        issues = planner.evaluate(con, user.username)
+    return {"me": me_payload(user), "summary": summary, "issues": issues["issues"], "dismissed": issues["dismissed"]}
 
 
 class ClearIn(BaseModel):

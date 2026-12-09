@@ -7,7 +7,10 @@ export async function replanNow(keepPinned = true) {
   const res = await attempt(() => api('/api/plan/replan', { method: 'POST', body: { keep_pinned: keepPinned } }));
   if (res) {
     store.set({ issueCount: res.issues.length });
-    toast(`Plan rebuilt: ${res.summary.tasks} sessions scheduled from today.`);
+    const sm = res.summary || {};
+    toast(sm.mode === 'custom'
+      ? (sm.moved || sm.unplaced ? `Caught up: ${sm.moved} missed session${sm.moved === 1 ? '' : 's'} moved forward${sm.unplaced ? `, ${sm.unplaced} did not fit before their deadline` : ''}.` : 'Nothing missed: your hand-made plan is unchanged.')
+      : `Plan rebuilt: ${sm.tasks} sessions scheduled from today.`);
   }
   return res;
 }

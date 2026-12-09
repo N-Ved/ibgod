@@ -60,10 +60,14 @@ function ClearPlan({ onClose, onDone }) {
   <//>`;
 }
 
-function Replan({ onClose, onDone }) {
+function Replan({ onClose, onDone, custom }) {
   const [keep, setKeep] = useState(true);
   const [busy, setBusy] = useState(false);
   const run = async () => { setBusy(true); const res = await replanNow(keep); setBusy(false); if (res) { onDone(); onClose(); } };
+  if (custom) return html`<${Modal} title="Catch up" onClose=${onClose} footer=${html`<button class="btn" onClick=${onClose}>Cancel</button><button class="btn primary" disabled=${busy} onClick=${run}>${busy ? html`<span class="spinner"></span> Catching up…` : 'Catch up'}</button>`}>
+    <p>You are on a hand-made plan, so it is not rebuilt. Catching up moves only the sessions you missed, in their order, to the next days that have room, never past the test, deadline or exam they are for.</p>
+    <ul class="small muted"><li>Everything else stays exactly where it is.</li><li>To let IB God build the plan again, switch to automatic planning in Settings.</li></ul>
+  <//>`;
   return html`<${Modal} title="Re-plan from today" onClose=${onClose} footer=${html`<button class="btn" onClick=${onClose}>Cancel</button><button class="btn primary" disabled=${busy} onClick=${run}>${busy ? html`<span class="spinner"></span> Rebuilding…` : 'Rebuild my plan'}</button>`}>
     <p>Things rarely go exactly to plan, and that is fine. Re-planning takes everything that is not done yet and spreads it again between today and your exams, using your current grades, topic confidence ratings and available time.</p>
     <ul class="small muted"><li>Everything you have completed or skipped is kept.</li><li>Overdue sessions are rescheduled, not lost.</li><li>Past papers you logged as attempted are not scheduled again.</li></ul>
@@ -106,11 +110,11 @@ export function Plan({ query }) {
 
   return html`<div class="page">
     <div class="page-head">
-      <div class="grow"><h1>Plan</h1><div class="sub">${data.span.todo ? html`${plural(data.span.todo, 'session')} left, through ${fmtDate(data.span.last, { year: true, day: false })}` : 'No sessions scheduled'} · exams begin ${fmtDate(data.exam_start, { year: true, day: false })}</div></div>
+      <div class="grow"><h1>Plan</h1><div class="sub">${data.summary && data.summary.mode === 'custom' ? html`<span class="chip" title=${data.summary.note || ''}>Hand-made: ${data.summary.title}</span> ` : null}${data.span.todo ? html`${plural(data.span.todo, 'session')} left, through ${fmtDate(data.span.last, { year: true, day: false })}` : 'No sessions scheduled'} · exams begin ${fmtDate(data.exam_start, { year: true, day: false })}</div></div>
       <a class="btn" href="#/dates"><${Icon} name="flag" size=${17} /> Key dates</a>
       <button class="btn" onClick=${() => setModal({ type: 'add', date: start < data.today && addDays(start, 6) >= data.today ? data.today : start })}><${Icon} name="plus" size=${17} /> Add task</button>
       <button class="btn" onClick=${() => setModal({ type: 'clear' })}><${Icon} name="trash" size=${17} /> Clear plan</button>
-      <button class="btn primary" onClick=${() => setModal({ type: 'replan' })}><${Icon} name="refresh" size=${17} /> Re-plan</button>
+      <button class="btn primary" onClick=${() => setModal({ type: 'replan' })}><${Icon} name="refresh" size=${17} /> ${me.settings.plan_mode === 'custom' ? 'Catch up' : 'Re-plan'}</button>
     </div>
 
     ${!data.span.todo ? html`<div class="banner warn"><${Icon} name="alert" /><div class="grow">Your plan is empty. Mark what you have already covered in each subject's Topics checklist, then build a fresh plan.</div>
@@ -165,7 +169,7 @@ export function Plan({ query }) {
     ${modal && modal.type === 'day' ? html`<${DayEditor} day=${modal.day} onClose=${() => setModal(null)} onSaved=${reload} />` : null}
     ${modal && modal.type === 'add' ? html`<${AddTask} date=${modal.date} onClose=${() => setModal(null)} onSaved=${reload} />` : null}
     ${modal && modal.type === 'clear' ? html`<${ClearPlan} onClose=${() => setModal(null)} onDone=${reload} />` : null}
-    ${modal && modal.type === 'replan' ? html`<${Replan} onClose=${() => setModal(null)} onDone=${reload} />` : null}
+    ${modal && modal.type === 'replan' ? html`<${Replan} custom=${me.settings.plan_mode === 'custom'} onClose=${() => setModal(null)} onDone=${reload} />` : null}
   </div>`;
 }
 

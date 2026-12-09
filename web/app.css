@@ -87,7 +87,8 @@ small, .small { font-size: var(--text-sm); }
 .btn.danger { color: var(--color-danger); }
 .btn.sm { padding: var(--space-2xs) var(--space-sm); min-height: 32px; font-size: var(--text-sm); border-radius: var(--radius-sm); }
 .btn.icon { padding: var(--space-xs); min-height: 34px; min-width: 34px; }
-.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn:disabled, .btn.disabled { opacity: .45; cursor: not-allowed; }
+.btn.disabled { pointer-events: none; }
 .btn.block { width: 100%; }
 .btn[aria-busy="true"] { cursor: progress; }
 .input, select.input, textarea.input { width: 100%; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-control); border: var(--rule-hair) solid var(--color-rule); background: var(--color-paper); color: var(--color-ink); min-height: 40px; transition: border-color var(--dur-micro) var(--ease-out); }
