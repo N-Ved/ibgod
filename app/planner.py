@@ -796,9 +796,17 @@ def evaluate(con: sqlite3.Connection, username: str, today: date | None = None) 
             add(f"longday:{dstr}:{planned // 30}", "low", f"Very long day ({d.strftime('%a %d %b')})", f"{planned // 60} h {planned % 60} min of study in one day. Returns drop sharply after about six focused hours.",
                 "Spread the work across neighbouring days if you can.", ident=f"longday:{dstr}", amount=planned, date=dstr)
 
+    # Revision may continue between a subject's papers: only work on or after its last paper is too late.
+    last_paper: dict[str, date] = {}
+    for e in profile["events"]:
+        ed = parse_date(e["date"])
+        if e["kind"] == "exam" and e["subject"] and ed:
+            last_paper[e["subject"]] = max(last_paper.get(e["subject"], ed), ed)
     for t in future:
         d = parse_date(t["date"])
         end = ends.get(t["subject"]) if t["subject"] else None
+        if end and t["subject"] in last_paper and last_paper[t["subject"]] > end + timedelta(days=1):
+            end = last_paper[t["subject"]] - timedelta(days=1)
         if end and d and d > end:
             add(f"afterexam:{t['id']}:{t['date']}", "high", f"Scheduled after the exam: {t['title']}", f"{sname(t['subject'])} exams begin {(end + timedelta(days=1)).strftime('%d %b %Y')}; this task is dated {d.strftime('%d %b')}.",
                 "Move it earlier or delete it.", ident=f"afterexam:{t['id']}", date=t["date"], task_ids=[t["id"]], subject=t["subject"])
@@ -841,10 +849,13 @@ def evaluate(con: sqlite3.Connection, username: str, today: date | None = None) 
                 "Press Re-plan to schedule it, or add a task yourself.", ident=f"noprep:{e['id']}", action="replan", date=e["date"], subject=e["subject"])
 
     # Ordering and spacing within a topic.
+    # A topic may be learned in several sessions: practice and reviews may come after the first of them.
     learn_at: dict[tuple, dict] = {}
+    learn_days: dict[tuple, set] = {}
     for t in tasks:
         if t["kind"] == "learn" and t["topic_code"]:
-            learn_at[(t["subject"], t["topic_code"])] = t
+            learn_at.setdefault((t["subject"], t["topic_code"]), t)
+            learn_days.setdefault((t["subject"], t["topic_code"]), set()).add(t["date"])
     for t in future:
         if t["kind"] in ("practice", "review") and t["topic_code"]:
             lt = learn_at.get((t["subject"], t["topic_code"]))
@@ -852,7 +863,7 @@ def evaluate(con: sqlite3.Connection, username: str, today: date | None = None) 
                 if t["date"] < lt["date"]:
                     add(f"order:{t['id']}:{t['date']}:{lt['date']}", "medium", f"Out of order: {t['title']}", f"This is planned for {t['date']}, before you learn the topic ({lt['date']}).",
                         "Move it after the 'Learn' task for the same topic.", ident=f"order:{t['id']}", date=t["date"], task_ids=[t["id"], lt["id"]], subject=t["subject"])
-                elif t["kind"] == "review" and t["date"] == lt["date"]:
+                elif t["kind"] == "review" and t["date"] in learn_days[(t["subject"], t["topic_code"])]:
                     add(f"spacing:{t['id']}:{t['date']}", "low", f"Review on the same day as learning: {t['title']}", "A review only strengthens memory after some forgetting. Same-day reviews add little.",
                         "Move the review at least two days after the 'Learn' task.", ident=f"spacing:{t['id']}", date=t["date"], task_ids=[t["id"]], subject=t["subject"])
 
@@ -888,6 +899,11 @@ def evaluate(con: sqlite3.Connection, username: str, today: date | None = None) 
             wd = sum(weights[k] for k in here) or 1.0
             for k in here:
                 fair_of[k] = fair_of.get(k, 0.0) + 0.9 * c * weights[k] / wd
+    if profile["settings"].get("plan_mode") == "custom" and fair_of:
+        # A hand-made plan need not fill every available minute: judge each subject's share of the time actually planned.
+        planned_total = sum(t["minutes"] for t in future if t["subject"] in subs)
+        scale = min(1.0, planned_total / (sum(fair_of.values()) or 1.0))
+        fair_of = {k: v * scale for k, v in fair_of.items()}
     weeks_left = max(0.0, (horizon - today).days / 7.0)
     plan_meta = (db.get_meta(con, f"plan:{username}", {}) or {}).get("subjects", {})
     thin = {k: v for k, v in plan_meta.items() if k in subs and isinstance(v, dict) and v.get("coverage") is not None and v["coverage"] < 0.6 and ends.get(k, today) >= today}
