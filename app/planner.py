@@ -9,6 +9,7 @@ trust what a re-plan will do. Evidence behind the structure (see knowledge.py):
 """
 from __future__ import annotations
 
+import bisect
 import heapq
 import json
 import sqlite3
@@ -20,6 +21,7 @@ from .knowledge import GRADE_BANDS
 
 KIND_ORDER = {"review": 0, "learn": 1, "practice": 2, "mixed": 3, "prep": 3, "paper": 4, "paper_review": 5, "coursework": 6, "final": 7, "custom": 8}
 # Key dates that get study time before them: (usual session length, days before the date for session 1, 2, ..., how far back to look).
+LONG_DAY = 420  # minutes; beyond this a day's planning only continues when nothing else fits
 PREP = {"test": (45, (1, 3, 5, 7, 9, 11), 12), "deadline": (60, (1, 3, 6, 9, 12, 15), 18)}
 # How far a topic has got through the learn -> retrieve -> space cycle (student's own checklist).
 COVERAGE = ["Not started", "Introduced", "Familiar", "Revised", "Secure"]
@@ -317,7 +319,9 @@ def _subject_drafts(con: sqlite3.Connection, username: str, profile: dict, sub: 
             keep = {c for c, _ in todo_units[:affordable]}
             unit_practice = [(c, u["name"], m) for c, u in units.items() if c in keep]
     leftover = practice_budget - sum(practice.values()) - sum(m for _, _, m in unit_practice)
-    mixed = max(0, min(int(leftover // 45), int(weeks * 1.5))) if (topics and maxcap >= 45) else 0
+    # A language is learned by frequent, varied use, so language-acquisition subjects get up to three practice sessions a week.
+    lang_acq = s.get("family") == "lang_b"
+    mixed = max(0, min(int(leftover // 45), int(weeks * (3 if lang_acq else 1.5)))) if (topics and maxcap >= 45) else 0
     leftover -= mixed * 45
     while can_sit and next_sitting(spent + leftover):
         leftover = max(0, avail - spent - reviews_total - sum(learn.values()) - sum(practice.values()) - sum(m for _, _, m in unit_practice) - mixed * 45)
@@ -339,7 +343,8 @@ def _subject_drafts(con: sqlite3.Connection, username: str, profile: dict, sub: 
             "practice": "Exam questions on this topic. Mark with the markscheme and log every lost mark in your error log.",
             "practice_cold": "Start with a 5-minute brain dump of the topic, then exam questions. Re-read notes only for what you could not recall. Log every lost mark.",
             "review": "Closed-book retrieval: write everything you remember, check, then re-test the gaps.",
-            "mixed": "Mixed questions from different topics. Decide which method each question needs before solving."}
+            "mixed": "Mixed questions from different topics. Decide which method each question needs before solving.",
+            "language": "10 minutes of vocabulary recall from memory (flashcards, spaced), then one exam task: a timed writing task, a listening or a reading text. Mark it, and say three sentences aloud about a picture on one of the themes."}
     # Topics with nothing left to learn or practise start their reviews early, spread over the first quarter of the plan.
     review_only = [t["code"] for t in topics if t["code"] not in learn and t["code"] not in practice]
     early = {c: int((j / max(1, len(review_only))) * 0.25 * last) for j, c in enumerate(review_only)}
@@ -423,7 +428,7 @@ def _subject_drafts(con: sqlite3.Connection, username: str, profile: dict, sub: 
         drafts.append(first)
     for m in range(mixed):
         f = f_end * 0.5 + (0.95 - f_end * 0.5) * (m + 0.5) / mixed
-        drafts.append(Draft(key, "mixed", f"Mixed practice: {name}", 45, int(f * last), tips["mixed"], None, {"phase": "practice"}, last=last))
+        drafts.append(Draft(key, "mixed", f"{'Language practice' if lang_acq else 'Mixed practice'}: {name}", 45, int(f * last), tips["language" if lang_acq else "mixed"], None, {"phase": "practice"}, last=last))
     for qn in range(n_final):
         f = (0.965, 0.985, 1.0)[3 - n_final + qn]
         drafts.append(Draft(key, "final", f"Final review: {name}", final_len, int(f * last),
@@ -477,6 +482,7 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
     day_subjects: dict[int, set] = {}
     day_kinds: dict[tuple[int, str], set] = {}
     day_reviews: dict = {}
+    day_events: set[tuple[int, int]] = set()
     kept = db.rows(con, "SELECT * FROM tasks WHERE username=?", (username,))
     resolved: set[tuple] = set()
     done_papers: dict[str, dict[str, int]] = {}
@@ -505,6 +511,11 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
         c = cap[days[i]]
         if c <= 0 or used[i] + d.minutes > c + 10:
             return False
+        # Focus fades after about seven hours: a long free day is filled past that only when nothing else fits.
+        if strict and c > LONG_DAY and used[i] + d.minutes > LONG_DAY:
+            return False
+        if strict and d.meta.get("event") and (i, d.meta["event"]) in day_events:
+            return False  # two sessions for the same test or deadline on one day are not spaced
         if strict and d.kind == "review":
             # Short retrieval sessions are good warm-ups, but a day made only of them is fragmented.
             if day_reviews.get(i, 0) >= (3 if c <= 90 else 4) or day_reviews.get((i, d.subject), 0) >= 2:
@@ -554,6 +565,8 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
             day_reviews[i] = day_reviews.get(i, 0) + 1
             day_reviews[(i, d.subject)] = day_reviews.get((i, d.subject), 0) + 1
         day_kinds.setdefault((i, d.subject), set()).add(d.kind)
+        if d.meta.get("event"):
+            day_events.add((i, d.meta["event"]))
         rows.append((username, d.subject, d.kind, d.title[:200], d.detail[:600], d.topic_code, days[i].isoformat(), d.minutes, "todo", 0, "auto", json.dumps(d.meta), KIND_ORDER.get(d.kind, 9), now))
         for offset, child in d.children:
             # Follow-ups (practice after learning, reviews, marking a paper) may slip later, never earlier than their trigger.
@@ -612,7 +625,11 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
         commit(d, d.ideal)
 
     weights = {s["subject"]: subject_weight(s) for s in subs}
-    wsum = sum(weights.values()) or 1.0
+    # Each day's free time is shared by the subjects still being revised that day, in proportion to their weights: once a
+    # subject's exams are over, the days left belong to the subjects whose exams are later.
+    end_i = {s["subject"]: idx[ends[s["subject"]]] for s in subs if ends[s["subject"]] >= start}
+    active_w = [sum(weights[k] for k, e in end_i.items() if e >= i) or 1.0 for i in range(len(days))]
+    share = [max(0, cap[days[i]] - used[i]) / active_w[i] for i in range(len(days))]
     all_drafts: list[Draft] = []
     for s in subs:
         end = ends[s["subject"]]
@@ -620,10 +637,26 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
             summary["subjects"][s["subject"]] = {"budget": 0, "demand": 0, "short": 0, "ended": True}
             continue
         n_days = idx[end] + 1
-        free = sum(max(0, cap[days[i]] - used[i]) for i in range(n_days))
         maxcap = max((cap[days[i]] for i in range(n_days)), default=0)
-        budget = int(free * 0.9 * weights[s["subject"]] / wsum)
+        budget = int(0.9 * weights[s["subject"]] * sum(share[:n_days]))
         drafts, info = _subject_drafts(con, username, profile, s, n_days, budget, resolved, done_papers.get(s["subject"], {}), maxcap)
+        # Drafts are placed by how far through the subject's calendar they sit. Map that to how far through its study
+        # time instead, so holidays and free days carry more of the work and busy school weeks less. Final reviews stay
+        # where they are: they belong to the last days.
+        cum, run = [], 0.0
+        for i in range(n_days):
+            run += share[i]
+            cum.append(run)
+        last = n_days - 1
+        if last > 0 and cum[-1] > 0:
+            def warp(x: int) -> int:
+                x = max(0, min(last, x))
+                return min(last, bisect.bisect_left(cum, cum[-1] * x / last))
+            for d in drafts:
+                if d.kind != "final":
+                    d.ideal = warp(d.ideal)
+                    if d.earliest:
+                        d.earliest = warp(d.earliest)
         summary["subjects"][s["subject"]] = info
         all_drafts += drafts
 
@@ -790,7 +823,15 @@ def evaluate(con: sqlite3.Connection, username: str, today: date | None = None) 
             "Add study time on some days in Settings, lower a target, or re-plan to trim reviews and papers.", ident="capacity", amount=over, action="replan")
 
     weights = {k: subject_weight(s) for k, s in subs.items()}
-    wsum = sum(weights.values()) or 1.0
+    # A subject's fair share of the time: each day split between the subjects still being revised that day (as generate does).
+    fair_of: dict[str, float] = {}
+    if cap:
+        live = {k: e for k, e in ends.items() if e >= today}
+        for d, c in cap.items():
+            here = [k for k, e in live.items() if e >= d]
+            wd = sum(weights[k] for k in here) or 1.0
+            for k in here:
+                fair_of[k] = fair_of.get(k, 0.0) + 0.9 * c * weights[k] / wd
     weeks_left = max(0.0, (horizon - today).days / 7.0)
     plan_meta = (db.get_meta(con, f"plan:{username}", {}) or {}).get("subjects", {})
     thin = {k: v for k, v in plan_meta.items() if k in subs and isinstance(v, dict) and v.get("coverage") is not None and v["coverage"] < 0.6 and ends.get(k, today) >= today}
@@ -808,7 +849,7 @@ def evaluate(con: sqlite3.Connection, username: str, today: date | None = None) 
         if end < today:
             continue
         mins = sum(t["minutes"] for t in mine)
-        fair = total_cap * 0.9 * weights[key] / wsum
+        fair = fair_of.get(key, 0.0)
         subj = catalog.get_subject(key) or {}
         has_exam = any(c["kind"] == "exam" for c in subj.get("assessment", {}).get(s["level"], []))
         if total_cap > 600 and mins < fair * 0.55 and weeks_left >= 2:
