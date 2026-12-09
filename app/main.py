@@ -764,6 +764,8 @@ def dashboard(user: User = Depends(current_user)):
         last_grade = con.execute("SELECT MAX(date) FROM grade_log WHERE username=?", (user.username,)).fetchone()[0]
         profile = planner.load_profile(con, user.username)
         cap = planner.capacity_map(con, user.username, profile, today, today + timedelta(days=7))
+        horizon = (today + timedelta(days=21)).isoformat()
+        coming = [event_public(e) for e in profile["events"] if today.isoformat() <= e["date"] <= horizon]
         subs = []
         for s in profile["subjects"]:
             c = catalog.get_subject(s["subject"]) or {}
@@ -773,7 +775,7 @@ def dashboard(user: User = Depends(current_user)):
     return {"stats": st, "today": [task_public(t) for t in tasks], "overdue": [task_public(t) for t in overdue],
             "upcoming": [{"date": u["date"], "minutes": u["m"], "tasks": u["n"], "capacity": cap.get(planner.parse_date(u["date"]), 0)} for u in upcoming],
             "capacity_today": cap.get(today, 0), "issues": issues["issues"][:6], "issue_count": len(issues["issues"]), "subjects": subs,
-            "tip": advice.tip_of_the_day(today.toordinal()), "checkin_due": checkin}
+            "tip": advice.tip_of_the_day(today.toordinal()), "checkin_due": checkin, "events": coming}
 
 
 @app.get("/api/plan")
@@ -790,6 +792,7 @@ def get_plan(start: str | None = None, days: int = Query(default=7, ge=1, le=120
         meta = db.get_meta(con, f"plan:{user.username}", {})
         first_last = con.execute("SELECT MIN(date), MAX(date), COUNT(*) FROM tasks WHERE username=? AND status='todo'", (user.username,)).fetchone()
         subject_ends = {s["subject"]: (planner.subject_end(profile, s) + timedelta(days=1)).isoformat() for s in profile["subjects"]}
+        events = [event_public(e) for e in profile["events"] if d0.isoformat() <= e["date"] <= d1.isoformat()]
     day_list = []
     d = d0
     while d <= d1:
@@ -797,7 +800,7 @@ def get_plan(start: str | None = None, days: int = Query(default=7, ge=1, le=120
         day_list.append({"date": ds, "capacity": cap[d], "override": ds in overrides, "note": (overrides.get(ds) or {}).get("note"), "default": profile["week"][d.weekday()]})
         d += timedelta(days=1)
     return {"start": d0.isoformat(), "days": day_list, "tasks": [task_public(t) for t in tasks], "issues": issues["issues"], "dismissed": issues["dismissed"], "today": today.isoformat(),
-            "exam_start": profile["exam_start"].isoformat(), "exam_dates": subject_ends, "summary": meta, "span": {"first": first_last[0], "last": first_last[1], "todo": first_last[2]}}
+            "exam_start": profile["exam_start"].isoformat(), "exam_dates": subject_ends, "events": events, "summary": meta, "span": {"first": first_last[0], "last": first_last[1], "todo": first_last[2]}}
 
 
 class ReplanIn(BaseModel):
@@ -964,6 +967,105 @@ def delete_day(day: str, user: User = Depends(current_user)):
     return {"ok": True, "issues": after["issues"], "dismissed": after["dismissed"], "created": _created(before, after)}
 
 
+# ───────────────────────── key dates ─────────────────────────
+EVENT_KINDS = Literal["test", "deadline", "exam", "event"]
+DEFAULT_PREP = {"test": 90, "deadline": 120, "exam": 0, "event": 0}
+
+
+class EventIn(BaseModel):
+    date: str
+    kind: EVENT_KINDS = "test"
+    title: str = Field(min_length=1, max_length=160)
+    subject: str | None = Field(default=None, max_length=80)
+    note: str | None = Field(default=None, max_length=300)
+    prep_minutes: int | None = Field(default=None, ge=0, le=1200)
+
+
+class EventPatch(BaseModel):
+    date: str | None = None
+    kind: EVENT_KINDS | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    subject: str | None = Field(default=None, max_length=80)
+    clear_subject: bool = False
+    note: str | None = Field(default=None, max_length=300)
+    prep_minutes: int | None = Field(default=None, ge=0, le=1200)
+
+
+def event_public(e: dict) -> dict:
+    return {"id": e["id"], "date": e["date"], "kind": e["kind"], "subject": e["subject"], "subject_name": subject_label(e["subject"]) if e["subject"] else None,
+            "title": e["title"], "note": e["note"], "prep_minutes": e["prep_minutes"]}
+
+
+def _event_subject(con, username: str, key: str | None) -> str | None:
+    if not key:
+        return None
+    check_key(key)
+    my_subject(con, username, key)
+    return key
+
+
+def _drop_event_prep(con, username: str, event_id: int) -> None:
+    """Planned (not done, not hand-made) preparation for a date that changed or was deleted; a re-plan rebuilds it."""
+    for t in db.rows(con, "SELECT id, meta FROM tasks WHERE username=? AND status='todo' AND origin='auto'", (username,)):
+        if json.loads(t["meta"] or "{}").get("event") == event_id:
+            con.execute("DELETE FROM tasks WHERE id=?", (t["id"],))
+
+
+@app.get("/api/events")
+def list_events(user: User = Depends(current_user)):
+    with ro_for(user) as con:
+        rows = db.rows(con, "SELECT * FROM events WHERE username=? ORDER BY date, id", (user.username,))
+    return {"events": [event_public(e) for e in rows], "today": planner.today_local().isoformat()}
+
+
+@app.post("/api/events")
+def add_event(body: EventIn, user: User = Depends(current_user)):
+    check_date(body.date)
+    with tx_for(user) as con:
+        subject = _event_subject(con, user.username, body.subject)
+        if con.execute("SELECT COUNT(*) FROM events WHERE username=?", (user.username,)).fetchone()[0] >= 400:
+            raise HTTPException(422, "You have 400 dates already. Delete some old ones first.")
+        prep = DEFAULT_PREP[body.kind] if body.prep_minutes is None else body.prep_minutes
+        cur = con.execute("INSERT INTO events(username, date, kind, subject, title, note, prep_minutes, created_at) VALUES(?,?,?,?,?,?,?,?)",
+                          (user.username, body.date, body.kind, subject, _clean_text(body.title, 160) or "Key date", _clean_text(body.note, 300), prep, now_iso()))
+        e = db.one(con, "SELECT * FROM events WHERE id=?", (cur.lastrowid,))
+        after = planner.evaluate(con, user.username)
+    return {"event": event_public(e), "issues": after["issues"], "dismissed": after["dismissed"], "replan_suggested": bool(prep) or body.kind == "exam"}
+
+
+@app.patch("/api/events/{eid}")
+def patch_event(eid: int, body: EventPatch, user: User = Depends(current_user)):
+    if body.date:
+        check_date(body.date)
+    with tx_for(user) as con:
+        e = db.one(con, "SELECT * FROM events WHERE id=? AND username=?", (eid, user.username))
+        if not e:
+            raise HTTPException(404, "Date not found")
+        subject = None if body.clear_subject else (_event_subject(con, user.username, body.subject) if body.subject else e["subject"])
+        new = {"date": body.date or e["date"], "kind": body.kind or e["kind"], "subject": subject, "title": _clean_text(body.title, 160) or e["title"] if body.title is not None else e["title"],
+               "note": _clean_text(body.note, 300) if body.note is not None else e["note"], "prep_minutes": e["prep_minutes"] if body.prep_minutes is None else body.prep_minutes}
+        con.execute("UPDATE events SET date=?, kind=?, subject=?, title=?, note=?, prep_minutes=? WHERE id=?",
+                    (new["date"], new["kind"], new["subject"], new["title"], new["note"], new["prep_minutes"], eid))
+        timing = any(new[k] != e[k] for k in ("date", "kind", "subject", "prep_minutes"))
+        if timing:
+            _drop_event_prep(con, user.username, eid)
+        e = db.one(con, "SELECT * FROM events WHERE id=?", (eid,))
+        after = planner.evaluate(con, user.username)
+    return {"event": event_public(e), "issues": after["issues"], "dismissed": after["dismissed"], "replan_suggested": timing}
+
+
+@app.delete("/api/events/{eid}")
+def delete_event(eid: int, user: User = Depends(current_user)):
+    with tx_for(user) as con:
+        e = db.one(con, "SELECT * FROM events WHERE id=? AND username=?", (eid, user.username))
+        if not e:
+            raise HTTPException(404, "Date not found")
+        _drop_event_prep(con, user.username, eid)
+        con.execute("DELETE FROM events WHERE id=?", (eid,))
+        after = planner.evaluate(con, user.username)
+    return {"ok": True, "issues": after["issues"], "dismissed": after["dismissed"], "replan_suggested": e["kind"] == "exam"}
+
+
 class IssueKey(BaseModel):
     key: str = Field(min_length=1, max_length=200)
 
@@ -1091,7 +1193,7 @@ def export(user: User = Depends(current_user)):
     out: dict = {"exported_at": now_iso(), "username": user.username}
     with ro_for(user) as con:
         out["profile"] = db.one(con, "SELECT username, display_name, email, created_at, settings FROM users WHERE username=?", (user.username,))
-        for table in ("user_subjects", "topic_state", "tasks", "day_overrides", "dismissed_issues", "grade_log", "paper_attempts", "resource_marks", "works"):
+        for table in ("user_subjects", "topic_state", "tasks", "day_overrides", "dismissed_issues", "grade_log", "paper_attempts", "resource_marks", "works", "events"):
             out[table] = db.rows(con, f"SELECT * FROM {table} WHERE username=?", (user.username,))
     return JSONResponse(out, headers={"Content-Disposition": f'attachment; filename="ibgod-{user.username}.json"'})
 

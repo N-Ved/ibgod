@@ -2,6 +2,7 @@
 import { html, useState, useEffect, api, store, toast, attempt, useStore, useLoad, Icon, Modal, Bar, Spinner, ErrorBox, fmtMin, fmtDate, fmtHours, addDays, mondayOf, DAYS_LONG, weekday, plural, go } from './core.js';
 import { TaskCard, IssueRow, patchTask, createTask, setDay, resetDay } from './tasks.js';
 import { replanNow } from './today.js';
+import { EventChip } from './dates.js';
 
 function DayEditor({ day, onClose, onSaved }) {
   const [minutes, setMinutes] = useState(day.capacity);
@@ -90,6 +91,8 @@ export function Plan({ query }) {
   const issueDates = new Set(issues.filter((i) => i.date).map((i) => i.date));
   const examsOn = {};
   for (const [key, d] of Object.entries(data.exam_dates || {})) (examsOn[d] = examsOn[d] || []).push((me.subjects.find((s) => s.subject === key) || {}).short || key);
+  const eventsOn = {};
+  for (const e of data.events || []) (eventsOn[e.date] = eventsOn[e.date] || []).push(e);
   const short = Object.entries((data.summary && data.summary.subjects) || {}).filter(([, v]) => v.short > 90);
 
   const drop = async (date) => {
@@ -104,6 +107,7 @@ export function Plan({ query }) {
   return html`<div class="page">
     <div class="page-head">
       <div class="grow"><h1>Plan</h1><div class="sub">${data.span.todo ? html`${plural(data.span.todo, 'session')} left, through ${fmtDate(data.span.last, { year: true, day: false })}` : 'No sessions scheduled'} · exams begin ${fmtDate(data.exam_start, { year: true, day: false })}</div></div>
+      <a class="btn" href="#/dates"><${Icon} name="flag" size=${17} /> Key dates</a>
       <button class="btn" onClick=${() => setModal({ type: 'add', date: start < data.today && addDays(start, 6) >= data.today ? data.today : start })}><${Icon} name="plus" size=${17} /> Add task</button>
       <button class="btn" onClick=${() => setModal({ type: 'clear' })}><${Icon} name="trash" size=${17} /> Clear plan</button>
       <button class="btn primary" onClick=${() => setModal({ type: 'replan' })}><${Icon} name="refresh" size=${17} /> Re-plan</button>
@@ -148,6 +152,7 @@ export function Plan({ query }) {
           </button>
           <div class="day-tasks">
             ${examsOn[d.date] ? html`<div class="chip warn">Exams begin: ${examsOn[d.date].length > 3 ? 'all subjects' : examsOn[d.date].join(', ')}</div>` : null}
+            ${(eventsOn[d.date] || []).map((e) => html`<${EventChip} key=${'e' + e.id} ev=${e} />`)}
             ${tasks.map((t) => html`<${TaskCard} key=${t.id} task=${t} compact=${true} today=${data.today} onChanged=${reload}
               dragProps=${t.status === 'todo' ? { draggable: true, onDragStart: (e) => { e.dataTransfer.setData('text/plain', String(t.id)); e.dataTransfer.effectAllowed = 'move'; setDragId(t.id); }, onDragEnd: () => { setDragId(null); setDropDay(null); } } : null} />`)}
             <button class="btn sm ghost" onClick=${() => setModal({ type: 'add', date: d.date })}><${Icon} name="plus" size=${14} /> Add</button>

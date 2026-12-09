@@ -1,7 +1,7 @@
 // Task card and the actions that change the schedule. Every change reports the issues it created.
 import { html, useState, useEffect, api, store, toast, attempt, Icon, ResourceLink, ResourceGroup, fmtMin, fmtDate, subjectClass, subjectShort, addDays } from './core.js';
 
-const KIND = { learn: 'Learn', practice: 'Practise', review: 'Review', mixed: 'Mixed practice', paper: 'Timed paper', paper_review: 'Mark & review', coursework: 'Coursework', final: 'Final review', custom: 'Task' };
+const KIND = { learn: 'Learn', practice: 'Practise', review: 'Review', mixed: 'Mixed practice', prep: 'Test prep', paper: 'Timed paper', paper_review: 'Mark & review', coursework: 'Coursework', final: 'Final review', custom: 'Task' };
 
 function report(res, what) {
   if (res && res.created && res.created.length) store.set({ created: { issues: res.created, what } });
@@ -55,7 +55,7 @@ function TaskResources({ task }) {
   const t = data.topic || {};
   const papers = (data.files || []).filter((r) => r.kind !== 'markscheme');
   const schemes = (data.files || []).filter((r) => r.kind === 'markscheme');
-  const practice = task.kind === 'practice' || task.kind === 'review';
+  const practice = task.kind === 'practice' || task.kind === 'review' || task.kind === 'prep';
   const groups = t.yours !== undefined
     ? [['Your copy', t.yours], ['Study guides', t.notes]]
     : practice

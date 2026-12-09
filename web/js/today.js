@@ -1,6 +1,7 @@
 // Dashboard: what to do today, how the week is going, and what needs attention.
-import { html, useState, api, useStore, useLoad, attempt, toast, store, Icon, Bar, Spinner, ErrorBox, fmtMin, fmtDate, fmtHours, pct, plural, subjectClass } from './core.js';
+import { html, useState, api, useStore, useLoad, attempt, toast, store, Icon, Bar, Spinner, ErrorBox, fmtMin, fmtDate, fmtHours, pct, plural, subjectClass, daysBetween } from './core.js';
 import { TaskCard, IssueRow } from './tasks.js';
+import { EVENT_KIND } from './dates.js';
 
 export async function replanNow(keepPinned = true) {
   const res = await attempt(() => api('/api/plan/replan', { method: 'POST', body: { keep_pinned: keepPinned } }));
@@ -80,6 +81,12 @@ export function Today() {
               <${Bar} value=${s.done} max=${s.planned} tone="ok" /></span></a>`)}</div>
           ${!data.subjects.length ? html`<div class="hint">No subjects yet. <a href="#/setup">Finish setup</a>.</div>` : null}
         </div>
+        ${(data.events || []).length ? html`<div class="card upcoming-dates">
+          <div class="card-title"><${Icon} name="flag" /><h2 class="grow">Coming up</h2><a class="small" href="#/dates">All dates</a></div>
+          <div class="stack tight">${data.events.slice(0, 6).map((e) => { const left = daysBetween(st.today, e.date); return html`<a class="row small" style=${{ color: 'inherit' }} href=${'#/dates?focus=' + e.id} key=${e.id}>
+            <span style=${{ width: '74px' }}><b>${fmtDate(e.date)}</b><br /><span class="muted">${left === 0 ? 'today' : left === 1 ? 'tomorrow' : 'in ' + left + ' days'}</span></span>
+            <span class="grow"><span class=${'chip ' + (e.kind === 'exam' ? 'danger' : e.kind === 'event' ? '' : 'warn')}>${EVENT_KIND[e.kind]}</span> ${e.subject_name ? e.subject_name + ': ' : ''}${e.title}</span></a>`; })}</div>
+        </div>` : null}
         ${data.upcoming.length ? html`<div class="card">
           <div class="card-title"><h2 class="grow">Next 7 days</h2><a class="small" href="#/plan">Plan</a></div>
           <div class="stack tight">${data.upcoming.map((u) => html`<div class="row small" key=${u.date}><span style=${{ width: '74px' }}>${fmtDate(u.date)}</span>

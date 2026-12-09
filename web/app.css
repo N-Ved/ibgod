@@ -333,3 +333,13 @@ select.cov1 { border-color: var(--color-info); } select.cov2 { border-color: var
 .page > *, .card > *, .stack > *, .grid > *, .row > .grow, .field { min-width: 0; }
 .tabs { max-width: 100%; }
 .field .input { max-width: 100%; }
+
+/* Key dates */
+a.chip.event { color: var(--color-ink); text-decoration: none; white-space: normal; line-height: 1.3; }
+a.chip.event:hover { text-decoration: underline; }
+.event-row { display: flex; align-items: flex-start; gap: var(--space-sm); width: 100%; text-align: left; background: transparent; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-sm); padding: var(--space-xs) var(--space-sm); color: var(--color-ink); font: inherit; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
+.event-row:hover { background: var(--color-paper-2); }
+.event-row.past { opacity: 0.6; }
+.event-row.focus { border-color: var(--color-accent); }
+.event-date { display: flex; flex-direction: column; min-width: 84px; }
+.upcoming-dates .row { align-items: flex-start; }

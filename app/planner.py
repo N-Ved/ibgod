@@ -18,7 +18,9 @@ from datetime import date, datetime, timedelta
 from . import access, catalog, db, works
 from .knowledge import GRADE_BANDS
 
-KIND_ORDER = {"review": 0, "learn": 1, "practice": 2, "mixed": 3, "paper": 4, "paper_review": 5, "coursework": 6, "final": 7, "custom": 8}
+KIND_ORDER = {"review": 0, "learn": 1, "practice": 2, "mixed": 3, "prep": 3, "paper": 4, "paper_review": 5, "coursework": 6, "final": 7, "custom": 8}
+# Key dates that get study time before them: (usual session length, days before the date for session 1, 2, ..., how far back to look).
+PREP = {"test": (45, (1, 3, 5, 7, 9, 11), 12), "deadline": (60, (1, 3, 6, 9, 12, 15), 18)}
 # How far a topic has got through the learn -> retrieve -> space cycle (student's own checklist).
 COVERAGE = ["Not started", "Introduced", "Familiar", "Revised", "Secure"]
 CONSOLIDATE_FACTOR = 0.5  # a topic taught in class needs a shorter first pass than a new one
@@ -66,13 +68,16 @@ def load_profile(con: sqlite3.Connection, username: str) -> dict:
     work_rows: dict[str, list[dict]] = {}
     for r in db.rows(con, "SELECT * FROM works WHERE username=? ORDER BY id", (username,)):
         work_rows.setdefault(r["subject"], []).append(r)
-    return {"works": work_rows, "user": user, "settings": settings, "subjects": subs, "states": states, "month": month, "year": year, "exam_start": exam_start,
+    events = db.rows(con, "SELECT * FROM events WHERE username=? ORDER BY date, id", (username,))
+    return {"works": work_rows, "events": events, "user": user, "settings": settings, "subjects": subs, "states": states, "month": month, "year": year, "exam_start": exam_start,
             "exam_end": max(win_end, exam_start + timedelta(days=21)), "week": week}
 
 
 def subject_end(profile: dict, sub: dict) -> date:
-    """Last study day for a subject: the day before its (first) exam."""
-    return (parse_date(sub.get("exam_date")) or profile["exam_start"]) - timedelta(days=1)
+    """Last study day for a subject: the day before its first exam paper (from Key dates), else its exam date, else the session start."""
+    papers = [d for d in (parse_date(e["date"]) for e in profile.get("events", []) if e["kind"] == "exam" and e["subject"] == sub["subject"]) if d]
+    first = min(papers) if papers else (parse_date(sub.get("exam_date")) or profile["exam_start"])
+    return first - timedelta(days=1)
 
 
 def active_topics(profile: dict, sub: dict) -> list[dict]:
@@ -493,22 +498,6 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
                 if t["kind"] != "review":
                     day_subjects.setdefault(i, set()).add(t["subject"] or "")
 
-    weights = {s["subject"]: subject_weight(s) for s in subs}
-    wsum = sum(weights.values()) or 1.0
-    all_drafts: list[Draft] = []
-    for s in subs:
-        end = ends[s["subject"]]
-        if end < start:
-            summary["subjects"][s["subject"]] = {"budget": 0, "demand": 0, "short": 0, "ended": True}
-            continue
-        n_days = idx[end] + 1
-        free = sum(max(0, cap[days[i]] - used[i]) for i in range(n_days))
-        maxcap = max((cap[days[i]] for i in range(n_days)), default=0)
-        budget = int(free * 0.9 * weights[s["subject"]] / wsum)
-        drafts, info = _subject_drafts(con, username, profile, s, n_days, budget, resolved, done_papers.get(s["subject"], {}), maxcap)
-        summary["subjects"][s["subject"]] = info
-        all_drafts += drafts
-
     now = datetime.now().isoformat(timespec="seconds")
     rows = []
 
@@ -576,6 +565,68 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
                 seq += 1
 
     seq = 0
+    # Key dates first: preparation for a school test or a coursework deadline is tied to its date, so it claims those days
+    # before anything else, and the subjects' budgets below are worked out from the time that is left.
+    sub_keys = {s["subject"] for s in subs}
+    done_prep = set()
+    for t in kept:
+        m = json.loads(t["meta"] or "{}")
+        if m.get("event"):
+            done_prep.add((m["event"], m.get("n")))
+    ev_drafts: list[Draft] = []
+    for ev in profile["events"]:
+        evd = parse_date(ev["date"])
+        if ev["kind"] not in PREP or (ev["prep_minutes"] or 0) <= 0 or not evd or evd <= start:
+            continue
+        if ev["subject"] and ev["subject"] not in sub_keys:
+            continue
+        ev_i = (evd - start).days
+        last = min(len(days) - 1, ev_i - 1)
+        if ev["subject"]:
+            last = min(last, idx[ends[ev["subject"]]] if ends[ev["subject"]] in idx else -1)
+        if last < 0:
+            continue
+        usual, offsets, window = PREP[ev["kind"]]
+        n = max(1, min(len(offsets), round(ev["prep_minutes"] / usual)))
+        per = min(180, r5(ev["prep_minutes"] / n))
+        earliest = max(0, ev_i - max(window, offsets[n - 1] + 2))
+        when = evd.strftime("%a %d %b")
+        if ev["kind"] == "test":
+            title = f"Prepare for test: {ev['title']}"
+            detail = (f"Test on {when}. Brain-dump the tested chapters from memory first, then do exam-style questions on them and mark them. "
+                      "Re-learn only what you could not recall, and update your checklist afterwards.")
+        else:
+            title = f"Work towards: {ev['title']}"
+            detail = (f"Due {when}. Take the assessment criteria one at a time: what your draft already shows, what is missing, "
+                      "then fix the weakest criterion first. Leave the last session for proofreading and references.")
+        if ev["note"]:
+            detail += f" Note: {ev['note']}"
+        for k in range(n):
+            if (ev["id"], k + 1) in done_prep:
+                continue
+            d = Draft(ev["subject"], "prep" if ev["kind"] == "test" else "coursework", f"{title} ({k + 1}/{n})" if n > 1 else title, per,
+                      max(earliest, ev_i - offsets[n - 1 - k]), detail, None, {"phase": "event", "event": ev["id"], "n": k + 1, "event_date": ev["date"]}, last=last)
+            d.earliest = earliest
+            ev_drafts.append(d)
+    for d in sorted(ev_drafts, key=lambda d: (d.meta["event_date"], d.meta["n"])):
+        commit(d, d.ideal)
+
+    weights = {s["subject"]: subject_weight(s) for s in subs}
+    wsum = sum(weights.values()) or 1.0
+    all_drafts: list[Draft] = []
+    for s in subs:
+        end = ends[s["subject"]]
+        if end < start:
+            summary["subjects"][s["subject"]] = {"budget": 0, "demand": 0, "short": 0, "ended": True}
+            continue
+        n_days = idx[end] + 1
+        free = sum(max(0, cap[days[i]] - used[i]) for i in range(n_days))
+        maxcap = max((cap[days[i]] for i in range(n_days)), default=0)
+        budget = int(free * 0.9 * weights[s["subject"]] / wsum)
+        drafts, info = _subject_drafts(con, username, profile, s, n_days, budget, resolved, done_papers.get(s["subject"], {}), maxcap)
+        summary["subjects"][s["subject"]] = info
+        all_drafts += drafts
+
     # Big rocks first: final reviews and timed papers need long, specific slots, so they claim their days before the small tasks.
     big = sorted((d for d in all_drafts if d.kind in ("final", "paper", "coursework")), key=lambda d: (0 if d.kind == "final" else 1, d.ideal))
     for d in big:
@@ -680,6 +731,25 @@ def evaluate(con: sqlite3.Connection, username: str, today: date | None = None) 
         if end and d and d > end:
             add(f"afterexam:{t['id']}:{t['date']}", "high", f"Scheduled after the exam: {t['title']}", f"{sname(t['subject'])} exams begin {(end + timedelta(days=1)).strftime('%d %b %Y')}; this task is dated {d.strftime('%d %b')}.",
                 "Move it earlier or delete it.", ident=f"afterexam:{t['id']}", date=t["date"], task_ids=[t["id"]], subject=t["subject"])
+
+    # Key dates: preparation that is missing, or that has slipped onto or past the date.
+    ev_by_id = {e["id"]: e for e in profile["events"]}
+    prepped: set[int] = set()
+    for t in tasks:
+        ev = ev_by_id.get(json.loads(t["meta"] or "{}").get("event"))
+        if not ev:
+            continue
+        prepped.add(ev["id"])
+        if t["status"] == "todo" and t["date"] >= ev["date"] and t["date"] >= today.isoformat():
+            evd = parse_date(ev["date"])
+            add(f"afterdate:{t['id']}:{t['date']}", "high", f"Too late: {t['title']}", f"This is planned for {parse_date(t['date']).strftime('%a %d %b')}, but {ev['title']} is on {evd.strftime('%a %d %b')}.",
+                "Move it to a day before the date.", ident=f"afterdate:{t['id']}", date=t["date"], task_ids=[t["id"]], subject=t["subject"])
+    soon = (today + timedelta(days=1)).isoformat()
+    for e in profile["events"]:
+        if e["kind"] in PREP and (e["prep_minutes"] or 0) > 0 and e["id"] not in prepped and e["date"] > soon and (not e["subject"] or e["subject"] in subs):
+            evd = parse_date(e["date"])
+            add(f"noprep:{e['id']}:{e['date']}", "medium", f"Nothing planned for: {e['title']}", f"{'Test' if e['kind'] == 'test' else 'Due'} {evd.strftime('%a %d %b')}, and your plan has no time set aside for it.",
+                "Press Re-plan to schedule it, or add a task yourself.", ident=f"noprep:{e['id']}", action="replan", date=e["date"], subject=e["subject"])
 
     # Ordering and spacing within a topic.
     learn_at: dict[tuple, dict] = {}

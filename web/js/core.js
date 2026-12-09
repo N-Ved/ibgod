@@ -126,6 +126,7 @@ export function subjectShort(key) {
 const ICONS = {
   home: 'M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10',
   calendar: 'M4 6.5h16v13H4zM4 10.5h16M8 3.5v4M16 3.5v4',
+  flag: 'M5.5 21V4M5.5 4.5h11l-2 4 2 4h-11',
   book: 'M5 4.5h10a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3zM5 16.5a3 3 0 0 1 3-3h10',
   layers: 'M12 4 3.5 8.5 12 13l8.5-4.5zM3.5 12.5 12 17l8.5-4.5M3.5 16.5 12 21l8.5-4.5',
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 20 20',

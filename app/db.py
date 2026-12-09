@@ -197,6 +197,20 @@ CREATE TABLE IF NOT EXISTS works(
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS works_user ON works(username, subject);
+
+-- ── key dates: school tests, coursework deadlines, final exam papers (see planner.event_drafts) ──
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL,              -- test | deadline | exam | event
+  subject TEXT,                    -- NULL: core (TOK, EE, CAS) or general
+  title TEXT NOT NULL,
+  note TEXT,
+  prep_minutes INTEGER NOT NULL DEFAULT 0,  -- study time to schedule before it (0 = just show it)
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_user_date ON events(username, date);
 """
 
 _init_lock = threading.Lock()
