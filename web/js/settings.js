@@ -26,6 +26,55 @@ function Admin() {
   </div>`;
 }
 
+const AI_PROMPT = `You are an expert IB Diploma study planner. Write my complete study plan as a plan file for the IB God app.
+
+I have attached my planning brief (JSON). It contains:
+- "today", and "days": the study minutes I have on each date. Never schedule more than that day's minutes, and nothing on days with 0.
+- "settings": exam session, "exam_start" (first exam), and "content_deadline" (the date by which all new content must be learned).
+- "subjects": level, current and target grade, paper components with their weights, "revision_ends", every syllabus topic with "coverage" (0 Not started, 1 Introduced, 2 Familiar, 3 Revised, 4 Secure) and "confidence" (1-5), and "papers": the past papers I can still use.
+- "events": my key dates (tests, deadlines, exam papers), each with an "id".
+- "plan_file": the exact format the app accepts.
+I will also tell you more about myself below the line.
+
+How to plan:
+1. Learn every topic with coverage 0-2 before content_deadline. Start with the topics that are weakest, worth the most marks and needed for upcoming tests. HL-only topics count too if my level is HL.
+2. Spaced repetition: after a topic is learned, schedule short reviews about 1, 3, 7, 14 and 30 days later. Interleave subjects; never put more than about 2 hours of one subject on one day.
+3. Before each test (kind "test"), add 2-4 prep sessions ending the day before, with "event" set to that key date's id and "topic_code" set to the topic it covers. Before each deadline, spread the coursework over the preceding weeks, not the last day.
+4. After content_deadline: only revision, mixed exam-style practice and timed past papers. Use papers from "papers" exactly as written there (component and sitting), oldest first, keep the newest for the last weeks, and add a "paper_review" (marking) session for every paper within 2 days.
+5. From exam_start: exam by exam, with a final review of each subject the day before its papers.
+6. Session length 30-120 minutes. Each task needs a short, specific "detail": what to do and how to check it (brain dump, exam questions, mark with the markscheme, error log).
+7. Use "topic_code" from the brief for every learn, practice and review task, so the app can link notes, textbook pages and exam questions.
+
+Output: one JSON plan file in the "ibgod-plan" format from plan_file, with every date between today and the last exam that has study time. Check before answering: dates are YYYY-MM-DD, subject keys and topic codes exist in the brief, each day's total is within its minutes, and every "event" id exists. If you can run code, build the file with a short program so the dates and totals are exact, and give it to me as a downloadable file called plan.json. If you cannot, put the whole JSON in one code block and nothing else.
+
+---
+About me (fill in):
+- My goal:
+- Days I am away or have off (and whether I can study then):
+- My school timetable / when I can study on school days:
+- What my next tests cover (if my teacher said):
+- Coursework status (IA, EE, TOK drafts done or not):
+- Subjects or topics I find hardest:
+- How I like to study (session length, morning or evening, breaks):`;
+
+function AiPrompt() {
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(AI_PROMPT); toast('Prompt copied. Paste it into your AI chat and attach your planning brief.'); }
+    catch { const t = document.getElementById('ai-plan-prompt'); t.select(); toast('Press Ctrl+C (or Cmd+C) to copy the selected prompt.'); }
+  };
+  return html`<details class="stack tight">
+    <summary class="small"><b>Let an AI write your plan</b> (ChatGPT, Claude, Gemini…)</summary>
+    <ol class="small">
+      <li>Download your <b>Planning brief</b> above.</li>
+      <li>Copy the prompt below into a new chat, fill in the "About me" lines at the end, and attach the brief.</li>
+      <li>The more of these you add, the smarter the plan: your goal and deadlines, days away or off, your school timetable, what your next tests cover, where your coursework stands, what you find hardest, and how you like to study. Also attach the school's test and deadline lists if you have them. Before downloading the brief, update your subject checklists and add your key dates in IB God, because the AI plans from them.</li>
+      <li>Save the AI's answer as <b>plan.json</b> and use <b>Load a plan file</b>. IB God checks it first and lists any problems; paste those back to the AI and ask it to fix them.</li>
+    </ol>
+    <div class="row"><span class="grow small muted">Prompt</span><button class="btn sm primary" onClick=${copy}><${Icon} name="file" size=${16} /> Copy prompt</button></div>
+    <textarea id="ai-plan-prompt" class="input small" readonly rows="10" value=${AI_PROMPT} onFocus=${(e) => e.target.select()}></textarea>
+  </details>`;
+}
+
 function PlanSource() {
   const { me } = useStore();
   const custom = me.settings.plan_mode === 'custom';
@@ -71,6 +120,7 @@ function PlanSource() {
       ${custom ? html`<button class="btn" disabled=${busy} onClick=${toAuto}>Switch to automatic</button>` : null}
     </div>
     <div class="hint">The planning brief has everything needed to write a plan by hand: your time per day, checklist, unused past papers and key dates. A plan file lists sessions by date; the brief describes the format. Export gives your current plan in the same format, so you can edit it and load it back.</div>
+    <${AiPrompt} />
     ${check ? html`<${Modal} title=${'Load ' + check.name + '?'} onClose=${() => setCheck(null)} wide=${true} footer=${html`<button class="btn" onClick=${() => setCheck(null)}>Cancel</button>${check.ok ? html`<button class="btn primary" disabled=${busy} onClick=${load}>${busy ? html`<span class="spinner"></span> Loading…` : 'Load plan'}</button>` : null}`}>
       ${check.ok ? html`<p>${plural(s.tasks, 'session')} (${fmtHours(s.minutes)}) from ${fmtDate(s.first)} to ${fmtDate(s.last, { year: true })}, including ${plural(s.papers, 'past paper')}${s.days_changed ? html`, and new study time on ${plural(s.days_changed, 'day')}` : null}.</p>
         <p class="small muted">It replaces the ${plural(s.replaces, 'unfinished session')} in your plan now. Completed work and tasks you added yourself are kept. Re-plan then only catches up missed sessions.</p>`
