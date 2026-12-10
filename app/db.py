@@ -211,6 +211,25 @@ CREATE TABLE IF NOT EXISTS events(
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_user_date ON events(username, date);
+
+-- ── school key dates shared by every account (see app/keydates.py); copied into `events` per student ──
+CREATE TABLE IF NOT EXISTS key_dates(
+  id TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  subjects TEXT,                   -- JSON list of catalogue keys, NULL = every student
+  levels TEXT,                     -- JSON list, NULL = both levels
+  title TEXT NOT NULL,
+  note TEXT,
+  prep_minutes INTEGER NOT NULL DEFAULT 0,
+  topics TEXT,                     -- JSON {subject key: [topic codes]}
+  src TEXT
+);
+CREATE TABLE IF NOT EXISTS core_dismissed(
+  username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+  core_id TEXT NOT NULL,
+  PRIMARY KEY(username, core_id)
+);
 """
 
 _init_lock = threading.Lock()
@@ -249,6 +268,11 @@ def init() -> None:
             cols = {r[1] for r in con.execute("PRAGMA table_info(topic_state)")}
             if "coverage" not in cols:  # 0 not started .. 4 secure (see planner.COVERAGE)
                 con.execute("ALTER TABLE topic_state ADD COLUMN coverage INTEGER NOT NULL DEFAULT 0")
+            cols = {r[1] for r in con.execute("PRAGMA table_info(events)")}
+            for name in ("core_id", "core_state", "topics"):  # core_id NULL = the student's own date; core_state synced | edited; topics = JSON list of topic codes
+                if name not in cols:
+                    con.execute(f"ALTER TABLE events ADD COLUMN {name} TEXT")
+            con.execute("CREATE INDEX IF NOT EXISTS events_core ON events(username, core_id)")
             con.execute("INSERT INTO meta(key,value) VALUES('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(SCHEMA_VERSION),))
         finally:
             con.close()

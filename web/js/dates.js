@@ -18,6 +18,11 @@ export function EventChip({ ev, withSubject = true }) {
     ${EVENT_KIND[ev.kind]}: ${withSubject && ev.subject_name ? ev.subject_name + ', ' : ''}${ev.title}</a>`;
 }
 
+function TopicLinks({ ev }) {
+  if (!ev.topics || !ev.topics.length) return null;
+  return html`<div class="muted small">Topics: ${ev.topics.map((t, i) => html`${i ? ', ' : ''}<a href=${'#/subjects/' + encodeURIComponent(ev.subject)} onClick=${(e) => e.stopPropagation()}>${t.code} ${t.name}</a>`)}</div>`;
+}
+
 function EventEditor({ ev, onClose, onSaved }) {
   const { me } = useStore();
   const isNew = !ev.id;
@@ -48,6 +53,8 @@ function EventEditor({ ev, onClose, onSaved }) {
   return html`<${Modal} title=${isNew ? 'Add a key date' : 'Edit key date'} onClose=${onClose}
       footer=${html`${!isNew ? html`<button class="btn danger" disabled=${busy} onClick=${remove}>Delete</button>` : null}<span class="grow"></span>
         <button class="btn" onClick=${onClose}>Cancel</button><button class="btn primary" disabled=${busy || !form.title.trim() || !form.date} onClick=${save}>${isNew ? 'Add' : 'Save'}</button>`}>
+    ${ev.school ? html`<div class="hint">From the school calendar. Your changes are kept; deleting hides it only for you.</div>` : null}
+    <${TopicLinks} ev=${ev} />
     <div class="row wrap">
       <div class="field grow"><label for="ev-kind">Type</label><select id="ev-kind" class="input" value=${form.kind} onChange=${setKind}>
         ${Object.entries(EVENT_KIND).map(([k, v]) => html`<option value=${k}>${v}</option>`)}</select></div>
@@ -68,6 +75,11 @@ export function KeyDates({ query }) {
   const [modal, setModal] = useState(null);
   const [showPast, setShowPast] = useState(false);
   const [filter, setFilter] = useState('all');
+  const restore = async () => {
+    if (!confirm('Bring back the school dates you deleted? Dates you changed stay as you set them.')) return;
+    const res = await attempt(() => api('/api/events/restore-school', { method: 'POST' }));
+    if (res) { store.set({ issueCount: res.issues.length }); toast('School dates restored.'); reload(); }
+  };
   if (error) return html`<div class="page"><${ErrorBox} error=${error} retry=${reload} /></div>`;
   if (!data) return html`<div class="page"><${Spinner} label="Loading key dates" /></div>`;
   const today = data.today;
@@ -99,15 +111,17 @@ export function KeyDates({ query }) {
       <div class="card-title"><h2 class="grow">${monthName(m)}</h2><span class="muted small">${plural(items.length, 'date')}</span></div>
       <div class="stack tight">${items.map((e) => {
         const left = daysBetween(today, e.date);
-        return html`<button class=${'event-row' + (e.date < today ? ' past' : '') + (focus === e.id ? ' focus' : '')} key=${e.id} onClick=${() => setModal(e)}>
+        return html`<div role="button" tabindex="0" class=${'event-row' + (e.date < today ? ' past' : '') + (focus === e.id ? ' focus' : '')} key=${e.id} onClick=${() => setModal(e)}
+            onKeyDown=${(k) => { if (k.target === k.currentTarget && (k.key === 'Enter' || k.key === ' ')) { k.preventDefault(); setModal(e); } }}>
           <span class="event-date"><b>${fmtDate(e.date)}</b><span class="muted small">${left === 0 ? 'today' : left > 0 ? `in ${plural(left, 'day')}` : `${plural(-left, 'day')} ago`}</span></span>
           <span class="grow"><span class=${'chip ' + (e.kind === 'exam' ? 'danger' : e.kind === 'event' ? '' : 'warn')}>${EVENT_KIND[e.kind]}</span>
-            <strong> ${e.subject_name ? e.subject_name + ': ' : ''}${e.title}</strong>
-            ${e.note ? html`<div class="muted small">${e.note}</div>` : null}</span>
+            <strong> ${e.subject_name ? e.subject_name + ': ' : ''}${e.title}</strong>${e.school ? html` <span class="muted small">School</span>` : null}
+            ${e.note ? html`<div class="muted small">${e.note}</div>` : null}<${TopicLinks} ev=${e} /></span>
           <span class="muted small nowrap">${e.prep_minutes ? fmtMin(e.prep_minutes) + ' prep' : ''}</span>
-        </button>`;
+        </div>`;
       })}</div>
     </div>`)}
+    <div><button class="btn sm ghost" onClick=${restore}>Restore school dates</button></div>
     <div class="hint">After adding or changing dates, press Re-plan on the Plan page so your schedule makes room for them. Exam papers on the same subject: add each one; revision for that subject ends the day before its first paper.</div>
     ${modal ? html`<${EventEditor} ev=${modal} onClose=${() => setModal(null)} onSaved=${reload} />` : null}
   </div>`;

@@ -639,11 +639,17 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
                       "then fix the weakest criterion first. Leave the last session for proofreading and references.")
         if ev["note"]:
             detail += f" Note: {ev['note']}"
+        codes = json.loads(ev.get("topics") or "[]") if ev["subject"] else []
+        if codes:
+            names = {t["code"]: t["name"] for t in catalog.topics_for(ev["subject"], next(s["level"] for s in subs if s["subject"] == ev["subject"]))}
+            codes = [c for c in codes if c in names]
+            if codes:
+                detail += " Topics: " + ", ".join(f"{c} {names[c]}" for c in codes) + "."
         for k in range(n):
             if (ev["id"], k + 1) in done_prep:
                 continue
             d = Draft(ev["subject"], "prep" if ev["kind"] == "test" else "coursework", f"{title} ({k + 1}/{n})" if n > 1 else title, per,
-                      max(earliest, ev_i - offsets[n - 1 - k]), detail, None, {"phase": "event", "event": ev["id"], "n": k + 1, "event_date": ev["date"]}, last=last)
+                      max(earliest, ev_i - offsets[n - 1 - k]), detail, codes[k % len(codes)] if codes else None, {"phase": "event", "event": ev["id"], "n": k + 1, "event_date": ev["date"]}, last=last)
             d.earliest = earliest
             ev_drafts.append(d)
     for d in sorted(ev_drafts, key=lambda d: (d.meta["event_date"], d.meta["n"])):

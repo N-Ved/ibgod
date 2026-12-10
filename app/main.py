@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from . import access, advice, apps, auth, backup, catalog, config, db, indexer, planfile, planner, search, works
+from . import access, advice, apps, auth, backup, catalog, config, db, indexer, keydates, planfile, planner, search, works
 from .auth import User, current_user
 from .knowledge import FAMILY_TIPS, GRADE_BANDS, TECHNIQUES
 
@@ -45,6 +45,8 @@ async def lifespan(_: FastAPI):
             os.chmod(path, 0o700 if path.is_dir() else 0o600)
         except OSError:
             pass
+    with db.tx() as con:
+        log.info("School key dates: %s", keydates.startup(con))
     if config.AUTO_INDEX:
         indexer.start()
     if config.BACKGROUND_JOBS:
@@ -326,6 +328,7 @@ def setup(body: SetupIn, user: User = Depends(current_user)):
             con.execute("DELETE FROM tasks WHERE username=? AND subject=? AND status='todo'", (user.username, gone))
         for i, s in enumerate(body.subjects):
             _save_subject(con, user.username, s, i)
+        keydates.sync_user(con, user.username)
         summary = planner.generate(con, user.username, keep_pinned=True)
         issues = planner.evaluate(con, user.username)
     return {"me": me_payload(user), "plan": summary, "issues": issues}
@@ -384,6 +387,7 @@ def add_subject(body: SubjectIn, user: User = Depends(current_user)):
         if n >= 10 and not exists:
             raise HTTPException(422, "You can have at most 10 subjects")
         _save_subject(con, user.username, body, n)
+        keydates.sync_user(con, user.username)
     return {"me": me_payload(user), "replan_suggested": True}
 
 
@@ -424,6 +428,8 @@ def patch_subject(key: str, body: SubjectPatch, user: User = Depends(current_use
         if cur != row["current_grade"]:
             con.execute("INSERT INTO grade_log(username, subject, date, grade, note) VALUES(?,?,?,?,?)", (user.username, key, planner.today_local().isoformat(), cur, "update"))
         changed = (level, cur, target, exam) != (row["level"], row["current_grade"], row["target_grade"], row["exam_date"])
+        if level != row["level"]:
+            keydates.sync_user(con, user.username)
     _topic_cache.clear()
     return {"ok": True, "replan_suggested": changed}
 
@@ -435,6 +441,7 @@ def delete_subject(key: str, user: User = Depends(current_user)):
         con.execute("DELETE FROM user_subjects WHERE username=? AND subject=?", (user.username, key))
         con.execute("DELETE FROM tasks WHERE username=? AND subject=? AND status='todo'", (user.username, key))
         con.execute("DELETE FROM topic_state WHERE username=? AND subject=?", (user.username, key))
+        keydates.sync_user(con, user.username)
     return {"me": me_payload(user), "replan_suggested": True}
 
 
@@ -1056,7 +1063,13 @@ class EventPatch(BaseModel):
 
 def event_public(e: dict) -> dict:
     return {"id": e["id"], "date": e["date"], "kind": e["kind"], "subject": e["subject"], "subject_name": subject_label(e["subject"]) if e["subject"] else None,
-            "title": e["title"], "note": e["note"], "prep_minutes": e["prep_minutes"]}
+            "title": e["title"], "note": e["note"], "prep_minutes": e["prep_minutes"], "school": bool(e.get("core_id")), "edited": e.get("core_state") == "edited",
+            "topics": _event_topics(e)}
+
+
+def _event_topics(e: dict) -> list[dict]:
+    names = keydates.topic_names(e["subject"]) if e["subject"] and e.get("topics") else {}
+    return [{"code": c, "name": names[c]} for c in json.loads(e["topics"] or "[]") if c in names]
 
 
 def _event_subject(con, username: str, key: str | None) -> str | None:
@@ -1107,7 +1120,7 @@ def patch_event(eid: int, body: EventPatch, user: User = Depends(current_user)):
         subject = None if body.clear_subject else (_event_subject(con, user.username, body.subject) if body.subject else e["subject"])
         new = {"date": body.date or e["date"], "kind": body.kind or e["kind"], "subject": subject, "title": _clean_text(body.title, 160) or e["title"] if body.title is not None else e["title"],
                "note": _clean_text(body.note, 300) if body.note is not None else e["note"], "prep_minutes": e["prep_minutes"] if body.prep_minutes is None else body.prep_minutes}
-        con.execute("UPDATE events SET date=?, kind=?, subject=?, title=?, note=?, prep_minutes=? WHERE id=?",
+        con.execute("UPDATE events SET date=?, kind=?, subject=?, title=?, note=?, prep_minutes=?, core_state=CASE WHEN core_id IS NULL THEN NULL ELSE 'edited' END WHERE id=?",
                     (new["date"], new["kind"], new["subject"], new["title"], new["note"], new["prep_minutes"], eid))
         timing = any(new[k] != e[k] for k in ("date", "kind", "subject", "prep_minutes"))
         if timing:
@@ -1125,8 +1138,21 @@ def delete_event(eid: int, user: User = Depends(current_user)):
             raise HTTPException(404, "Date not found")
         _drop_event_prep(con, user.username, eid)
         con.execute("DELETE FROM events WHERE id=?", (eid,))
+        if e["core_id"]:
+            con.execute("INSERT OR IGNORE INTO core_dismissed(username, core_id) VALUES(?,?)", (user.username, e["core_id"]))
         after = planner.evaluate(con, user.username)
     return {"ok": True, "issues": after["issues"], "dismissed": after["dismissed"], "replan_suggested": e["kind"] == "exam"}
+
+
+@app.post("/api/events/restore-school")
+def restore_school_events(user: User = Depends(current_user)):
+    with tx_for(user) as con:
+        # Brings back school dates this student deleted. Dates they edited stay as they are (a hand-made plan may point at them).
+        con.execute("DELETE FROM core_dismissed WHERE username=?", (user.username,))
+        keydates.sync_user(con, user.username)
+        rows = db.rows(con, "SELECT * FROM events WHERE username=? ORDER BY date, id", (user.username,))
+        after = planner.evaluate(con, user.username)
+    return {"events": [event_public(e) for e in rows], "today": planner.today_local().isoformat(), "issues": after["issues"], "dismissed": after["dismissed"], "replan_suggested": True}
 
 
 class IssueKey(BaseModel):
