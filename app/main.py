@@ -1313,7 +1313,7 @@ def admin(user: User = Depends(current_user)) -> User:
 @app.get("/api/admin/status")
 def admin_status(user: User = Depends(admin)):
     with ro_for(user) as con:
-        by_coll = db.rows(con, "SELECT collection, COUNT(*) files, SUM(text_status='done') indexed, SUM(text_status='pending') pending, SUM(text_status='error') errors FROM resources GROUP BY collection ORDER BY files DESC")
+        by_coll = db.rows(con, "SELECT collection, COUNT(*) files, SUM(text_status='done') AS [indexed], SUM(text_status='pending') pending, SUM(text_status='error') errors FROM resources GROUP BY collection ORDER BY files DESC")
         users = db.rows(con, "SELECT username, display_name, onboarded, last_seen, (SELECT COUNT(*) FROM user_subjects s WHERE s.username=u.username) subjects FROM users u ORDER BY last_seen DESC LIMIT 200")
         last = db.get_meta(con, "last_scan", None)
         size = os.path.getsize(config.DB_PATH) if config.DB_PATH.exists() else 0
