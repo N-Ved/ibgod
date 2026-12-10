@@ -1,18 +1,21 @@
 """Daily snapshot of everything students created (plans, grades, chats, drafts) into /data/backups.
 
 The 3 GB library index is left out on purpose: it rebuilds itself from the drive. Snapshots are small,
-owner-readable only, and the newest 14 are kept. They live on the same disk as the database, so copying
-the folder elsewhere now and then is still the owner's job.
+owner-readable only, and the newest 14 are kept. When IBGOD_BACKUP_MIRROR_DIR is set (a folder on another
+disk, outside the shared library) each snapshot is copied there too; a failed copy is logged and never
+stops the main backup.
 """
 from __future__ import annotations
 
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
 from . import config
 
@@ -73,7 +76,28 @@ def _run_once() -> str | None:
     os.replace(tmp, target)
     for old in sorted(folder.glob("students-*.sqlite"))[:-KEEP]:
         old.unlink()
+    _mirror(target)
     return str(target)
+
+
+def _mirror(target) -> None:
+    """Copy a finished snapshot to the second disk, if one is configured."""
+    dest = os.environ.get("IBGOD_BACKUP_MIRROR_DIR", "").strip()
+    if not dest:
+        return
+    try:
+        folder = Path(dest)
+        if not folder.is_dir():
+            raise FileNotFoundError(f"{dest} is not a folder (is the second disk mounted?)")
+        tmp = folder / (target.name + ".tmp")
+        shutil.copyfile(target, tmp)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, folder / target.name)
+        for old in sorted(folder.glob("students-*.sqlite"))[:-KEEP]:
+            old.unlink()
+        log.info("snapshot copied to the second disk: %s", folder / target.name)
+    except Exception:
+        log.exception("copy of the snapshot to the second disk failed")
 
 
 def _loop() -> None:

@@ -39,10 +39,13 @@ services:
       IBGOD_ADMIN_USERS: admin
       IBGOD_EXCLUDE_TOP: "lost+found,Shaffy"   # top-level folders that are never indexed or served
       IBGOD_INDEX_WORKERS: "2"
+      IBGOD_BACKUP_MIRROR_DIR: /backup-copy   # second disk (see volumes)
     volumes:
       # never let Docker create an empty folder on the system disk if the data drive is missing
       - {type: bind, source: /mnt/files/docs, target: /library, read_only: true, bind: {create_host_path: false}}
       - ./data:/data
+      # copy of the daily student-data snapshots on the second disk, deliberately OUTSIDE /mnt/files/docs so FileBrowser never serves it and the indexer never reads it
+      - {type: bind, source: /mnt/files/ibgod-backups, target: /backup-copy, bind: {create_host_path: false}}
       # FileBrowser's database and config, read-only: its users, groups and access rules decide what each person sees here
       - {type: bind, source: /opt/fileserver/filebrowser-data, target: /filebrowser, read_only: true, bind: {create_host_path: false}}
     networks: [apps]
