@@ -168,10 +168,15 @@ def me_payload(user: User) -> dict:
     with ro_for(user) as con:
         row = db.one(con, "SELECT * FROM users WHERE username=?", (user.username,)) or {}
         subs = db.rows(con, "SELECT * FROM user_subjects WHERE username=? ORDER BY position, id", (user.username,))
+        # the chosen textbook of each subject, for the shortcut on the subject tiles (only if this user may open it)
+        ids = [s["textbook_id"] for s in subs if s.get("textbook_id")]
+        books = {b["id"]: b for b in db.rows(con, f"SELECT id, title FROM resources r WHERE r.id IN ({','.join('?' * len(ids))}) AND visible(r.path)", ids)} if ids else {}
     settings = json.loads(row.get("settings") or "{}")
     for s in subs:
         c = catalog.get_subject(s["subject"]) or {}
         s.update(name=c.get("name", s["subject"]), short=c.get("short", s["subject"]), group=c.get("group", 0), family=c.get("family"))
+        b = books.get(s.get("textbook_id"))
+        s["textbook"] = {"id": b["id"], "title": b["title"], "url": f"/api/files/{b['id']}/open"} if b else None
     idx = indexer.status()
     return {"build": BUILD, "username": user.username, "display_name": row.get("display_name") or user.name, "email": row.get("email") or user.email, "is_admin": user.is_admin,
             "onboarded": bool(row.get("onboarded")), "settings": settings, "subjects": subs, "today": planner.today_local().isoformat(),

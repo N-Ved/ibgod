@@ -25,12 +25,15 @@ export function Subjects() {
   return html`<div class="page">
     <div class="page-head"><div class="grow"><h1>Subjects</h1><div class="sub">Your path to the grade you want in each subject, with everything the library has for it.</div></div>
       <a class="btn" href="#/setup"><${Icon} name="pen" size=${16} /> Edit subjects</a></div>
-    <div class="grid three">${me.subjects.map((s) => { const p = prog[s.subject] || {}; return html`<a class=${'card subject-card ' + subjectClass(s.subject)} href=${'#/subjects/' + encodeURIComponent(s.subject)} key=${s.subject}>
-      <div class="row"><h3 class="grow">${s.name}</h3><span class="chip">${s.level}</span></div>
+    <div class="grid three">${me.subjects.map((s) => { const p = prog[s.subject] || {}; const href = '#/subjects/' + encodeURIComponent(s.subject); return html`<div class=${'card subject-card ' + subjectClass(s.subject)} key=${s.subject}>
+      <div class="row"><h3 class="grow"><a class="tile-link" href=${href}>${s.name}</a></h3><span class="chip">${s.level}</span></div>
       <div class="gradeline"><span>${s.current_grade}</span><span class="arrow">→</span><span>${s.target_grade}</span>${s.target_grade > s.current_grade ? html`<span class="chip primary">+${s.target_grade - s.current_grade}</span>` : html`<span class="chip ok">on target</span>`}</div>
       <${Bar} value=${p.done || 0} max=${p.planned || 0} tone="ok" />
       <div class="hint">${p.planned ? html`${plural(p.done_tasks || 0, 'session')} done · ${p.todo_tasks || 0} to go` : 'Open to see your path'}</div>
-    </a>`; })}</div>
+      ${s.textbook
+        ? html`<a class="tile-action" href=${s.textbook.url} target="_blank" rel="noopener" title=${s.textbook.title}><${Icon} name="book" size=${16} /> <span class="grow">Open textbook</span><span class="tile-action-sub">${s.textbook.title}</span></a>`
+        : html`<a class="tile-action muted" href=${href + '/resources'}><${Icon} name="book" size=${16} /> <span class="grow">${s.textbook_other ? 'Textbook: ' + s.textbook_other : 'Choose your textbook'}</span></a>`}
+    </div>`; })}</div>
     ${!me.subjects.length ? html`<div class="empty"><h3>No subjects yet</h3><a class="btn primary" href="#/setup">Set up your subjects</a></div>` : null}
   </div>`;
 }
@@ -242,7 +245,7 @@ function ResourcesTab({ d, reload }) {
   const o = d.overview;
   const setBook = async (id) => {
     const res = await attempt(() => api(`/api/subjects/${encodeURIComponent(d.subject.key)}`, { method: 'PATCH', body: id ? { textbook_id: Number(id) } : { clear_textbook: true } }));
-    if (res) { toast('Textbook saved. Topic pages now point into this book.'); reload(); }
+    if (res) { toast('Textbook saved. Topic pages now point into this book.'); reload(); attempt(refreshMe); }
   };
   const empty = !o.textbooks.length && !o.revision_guides.length && !o.question_banks.length && !o.guides.length && !o.exemplars.length && !o.mocks.length && !o.site_homes.length;
   return html`<div class="stack">
