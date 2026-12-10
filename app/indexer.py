@@ -247,6 +247,7 @@ def scan() -> int:
                 con.execute("DELETE FROM chunks WHERE rowid BETWEEN ? AND ?", (r["chunk_lo"], r["chunk_hi"]))
             con.execute("DELETE FROM res_fts WHERE rowid=?", (r["id"],))
             con.execute("DELETE FROM resources WHERE id=?", (r["id"],))
+        apply_overrides(con)  # admin corrections win over the classifier; before pairing, which depends on kind
         # Question paper ↔ markscheme pairs.
         con.execute("UPDATE resources SET pair_id=NULL WHERE pair_id IS NOT NULL")
         con.execute("""UPDATE resources SET pair_id=(SELECT r2.id FROM resources r2 WHERE r2.pair_key=resources.pair_key AND r2.kind='markscheme' AND r2.id<>resources.id
@@ -266,6 +267,51 @@ def scan() -> int:
         db.set_meta(con, "last_scan", {"at": scan_id, "files": count, "new": len(new_rows), "changed": len(changed)})
     log.info("scan complete: %d files (%d new, %d changed)", count, len(new_rows), len(changed))
     return count
+
+
+OVERRIDABLE = ("subject", "level", "topic_code", "kind")
+
+
+def _retag(con, rid: int, vals: dict) -> bool:
+    """Set some of subject/level/topic_code/kind on one resource and keep its search tags and title index in step. True if anything changed."""
+    cur = con.execute("SELECT id, path, title, subject, collection, kind, level, topic_code, chunk_lo, chunk_hi FROM resources WHERE id=?", (rid,)).fetchone()
+    if not cur:
+        return False
+    vals = {k: v for k, v in vals.items() if k in OVERRIDABLE and cur[k] != v}
+    if not vals:
+        return False
+    con.execute(f"UPDATE resources SET {','.join(k + '=?' for k in vals)} WHERE id=?", (*vals.values(), rid))
+    if "subject" in vals and cur["chunk_lo"] is not None:
+        con.execute("UPDATE chunks SET stag=? WHERE rowid BETWEEN ? AND ?", (catalog.stag(vals["subject"]), cur["chunk_lo"], cur["chunk_hi"]))
+    if "subject" in vals or "kind" in vals:
+        con.execute("DELETE FROM res_fts WHERE rowid=?", (rid,))
+        con.execute("INSERT INTO res_fts(rowid, title, words) VALUES(?,?,?)", (rid, cur["title"], _path_words({**dict(cur), **vals})))
+    return True
+
+
+def apply_overrides(con, paths: list[str] | None = None) -> int:
+    """Apply the admin's corrections (resource_overrides) to the files they name. Only non-NULL fields are set. Returns the number of files changed."""
+    sql, params = "SELECT o.subject, o.level, o.topic_code, o.kind, r.id FROM resource_overrides o JOIN resources r ON r.path=o.path", []
+    if paths is not None:
+        if not paths:
+            return 0
+        sql += f" WHERE o.path IN ({','.join('?' * len(paths))})"
+        params = list(paths)
+    return sum(_retag(con, o["id"], {k: o[k] for k in OVERRIDABLE if o[k] is not None}) for o in con.execute(sql, params).fetchall())
+
+
+def reclassify(con, path: str) -> bool:
+    """Put one file's subject/level/topic_code/kind back to what the classifier says (used when an override is removed)."""
+    row = con.execute("SELECT id FROM resources WHERE path=?", (path,)).fetchone()
+    try:
+        meta = catalog.classify(path)
+    except Exception:
+        log.exception("classify failed for %s", path)
+        meta = None
+    if not row or not meta:
+        return False
+    _retag(con, row["id"], {k: meta[k] for k in OVERRIDABLE})
+    return True
 
 
 def _path_words(r) -> str:

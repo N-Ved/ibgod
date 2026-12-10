@@ -230,6 +230,32 @@ CREATE TABLE IF NOT EXISTS core_dismissed(
   core_id TEXT NOT NULL,
   PRIMARY KEY(username, core_id)
 );
+-- ── admin tools (see app/admin*.py) ──
+-- Changes an admin made to the school key dates in app/key_dates*.py: custom=1 rows are dates added in the app (fields = the whole date),
+-- other rows change or delete a built-in date. keydates.load_core applies these on top of the files at every start-up.
+CREATE TABLE IF NOT EXISTS key_date_edits(
+  id TEXT PRIMARY KEY,
+  custom INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  fields TEXT NOT NULL DEFAULT '{}'
+);
+-- Library corrections that survive re-scans, keyed by the file's path on the drive.
+CREATE TABLE IF NOT EXISTS resource_overrides(
+  path TEXT PRIMARY KEY,
+  subject TEXT, level TEXT, topic_code TEXT, kind TEXT,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  note TEXT
+);
+-- The textbook the class uses for a subject and level (shown first, and chosen for new students).
+CREATE TABLE IF NOT EXISTS class_books(
+  subject TEXT NOT NULL, level TEXT NOT NULL, path TEXT NOT NULL,
+  PRIMARY KEY(subject, level)
+);
+CREATE TABLE IF NOT EXISTS admin_log(
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT
+);
+
 """
 
 _init_lock = threading.Lock()

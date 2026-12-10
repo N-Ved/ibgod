@@ -3,6 +3,7 @@
 app/key_dates*.py hold the data. At start-up load_core() copies it into the table and sync_all() gives each student the
 dates that match their subjects and levels. A copy stays 'synced' (follows the school's version) until the student edits
 it ('edited': never touched again) or deletes it (listed in core_dismissed: never re-added).
+Admin changes (app/admin_dates.py) live in key_date_edits and are applied on top of the files by apply_edits(), so they survive a restart.
 """
 from __future__ import annotations
 
@@ -60,16 +61,43 @@ LEGACY_DISMISS = [("admin", "x-2027-05-04-ab-initio-swedish-sl-paper-2-reading-c
 FIELDS = ("date", "kind", "subject", "title", "note", "prep_minutes", "topics")
 
 
+def _row(k: dict) -> tuple:
+    """A date in the key_dates.py shape (subjects, levels, prep, topics optional) as a key_dates table row."""
+    prep = k.get("prep")
+    topics = k.get("topics") if "topics" in k else TEST_TOPICS.get(k["id"])
+    return (k["id"], k["date"], k["kind"], json.dumps(k["subjects"]) if k.get("subjects") is not None else None,
+            json.dumps(k["levels"]) if k.get("levels") is not None else None, k["title"], k.get("note"),
+            DEFAULT_PREP.get(k["kind"], 0) if prep is None else prep, json.dumps(topics) if topics else None, k.get("src"))
+
+
 def load_core(con: sqlite3.Connection) -> int:
     con.execute("DELETE FROM key_dates")
-    rows = []
-    for k in KEY_DATES + EXAM_DATES:
-        prep = k.get("prep")
-        rows.append((k["id"], k["date"], k["kind"], json.dumps(k["subjects"]) if k.get("subjects") is not None else None,
-                     json.dumps(k["levels"]) if k.get("levels") is not None else None, k["title"], k.get("note"),
-                     DEFAULT_PREP.get(k["kind"], 0) if prep is None else prep, json.dumps(TEST_TOPICS[k["id"]]) if k["id"] in TEST_TOPICS else None, k.get("src")))
-    con.executemany("INSERT INTO key_dates(id,date,kind,subjects,levels,title,note,prep_minutes,topics,src) VALUES(?,?,?,?,?,?,?,?,?,?)", rows)
-    return len(rows)
+    con.executemany("INSERT INTO key_dates(id,date,kind,subjects,levels,title,note,prep_minutes,topics,src) VALUES(?,?,?,?,?,?,?,?,?,?)", [_row(k) for k in KEY_DATES + EXAM_DATES])
+    apply_edits(con)
+    return con.execute("SELECT COUNT(*) FROM key_dates").fetchone()[0]
+
+
+def apply_edits(con: sqlite3.Connection) -> None:
+    """Admin changes on top of the data files: custom=1 adds a date, deleted=1 removes a built-in one, other rows override fields of a built-in one."""
+    cols = {"date": "date", "kind": "kind", "title": "title", "note": "note", "prep": "prep_minutes"}
+    for e in db.rows(con, "SELECT * FROM key_date_edits"):
+        f = json.loads(e["fields"] or "{}")
+        if e["custom"]:
+            con.execute("INSERT OR REPLACE INTO key_dates(id,date,kind,subjects,levels,title,note,prep_minutes,topics,src) VALUES(?,?,?,?,?,?,?,?,?,?)", _row({**f, "id": e["id"], "src": "admin"}))
+        elif e["deleted"]:
+            con.execute("DELETE FROM key_dates WHERE id=?", (e["id"],))
+        else:
+            for k, v in f.items():
+                if k in cols:
+                    con.execute(f"UPDATE key_dates SET {cols[k]}=? WHERE id=?", (v, e["id"]))
+                elif k in ("subjects", "levels", "topics"):
+                    con.execute(f"UPDATE key_dates SET {k}=? WHERE id=?", (json.dumps(v) if v else None, e["id"]))
+
+
+def resync_all(con: sqlite3.Connection) -> int:
+    """After an admin changed the school list: rebuild the shared table (files + edits) and give every account its dates now."""
+    load_core(con)
+    return sync_all(con)
 
 
 def link_legacy(con: sqlite3.Connection) -> int:

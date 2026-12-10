@@ -9,6 +9,7 @@ import { Library } from './library.js';
 import { Techniques } from './techniques.js';
 import { Apps } from './apps.js';
 import { Settings } from './settings.js';
+import { AdminPage } from './admin.js';
 import { KeyDates } from './dates.js';
 
 const NAV = [
@@ -104,6 +105,7 @@ function Shell() {
       : p === 'techniques' ? html`<${Techniques} focus=${route.parts[1]} />`
       : p === 'apps' ? html`<${Apps} />`
       : p === 'settings' ? html`<${Settings} />`
+      : p === 'admin' ? html`<${AdminPage} tab=${route.parts[1]} />`
       : p === 'more' ? html`<${More} />`
       : html`<div class="page"><div class="empty"><h3>Page not found</h3><a href="#/today">Back to today</a></div></div>`;
   }

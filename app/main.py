@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from . import access, advice, apps, auth, backup, catalog, config, db, indexer, keydates, planfile, planner, search, works
+from . import access, admin, advice, apps, auth, backup, catalog, config, db, indexer, keydates, planfile, planner, search, works
 from .auth import User, current_user
 from .knowledge import FAMILY_TIPS, GRADE_BANDS, TECHNIQUES
 
@@ -56,6 +56,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="IB God", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.include_router(admin.router)
 
 
 @app.middleware("http")
@@ -148,7 +149,7 @@ def catalogue() -> list[dict]:
         return _catalog_cache["data"]
     items = {s["key"]: {**s, "resources": 0} for s in catalog.catalogue_summary()}
     with db.ro() as con:
-        for r in db.rows(con, "SELECT subject, COUNT(*) n FROM resources WHERE subject IS NOT NULL GROUP BY subject"):
+        for r in db.rows(con, "SELECT subject, COUNT(*) n FROM resources WHERE subject IS NOT NULL AND path NOT IN (SELECT path FROM resource_overrides WHERE hidden=1) GROUP BY subject"):
             key = r["subject"]
             if key in items:
                 items[key]["resources"] = r["n"]
@@ -234,7 +235,12 @@ def textbooks(subject: str, level: str = "HL", user: User = Depends(current_user
         rows = db.rows(con, f"""SELECT {search.RES_COLS} FROM resources r WHERE r.subject IN ({','.join('?' * len(tags))}) AND r.collection='books' AND r.kind='textbook'
                                 AND r.ext IN ('pdf','epub') AND (r.level IS NULL OR r.level IN (?, 'HLSL')) AND (r.lang IS NULL OR r.lang='en') AND COALESCE(r.syllabus,'current')='current' AND visible(r.path)
                                 ORDER BY COALESCE(r.year,0) DESC, r.title LIMIT 60""", (*tags, level if level in ("HL", "SL") else "HL"))
-    return {"textbooks": [search.public(r) for r in rows]}
+        # The class textbook (set by an admin) comes first, even when it would not have made the list above.
+        cb = db.one(con, f"SELECT {search.RES_COLS} FROM class_books c JOIN resources r ON r.path=c.path WHERE c.subject=? AND c.level=? AND visible(r.path)", (subject, level if level in ("HL", "SL") else "HL"))
+    out = [search.public(r) for r in rows]
+    if cb:
+        out = [{**search.public(cb), "class": True}] + [b for b in out if b["id"] != cb["id"]]
+    return {"textbooks": out}
 
 
 class SubjectIn(BaseModel):
@@ -297,6 +303,9 @@ def _save_subject(con, username: str, s: SubjectIn, position: int) -> None:
     if tb is not None and not con.execute("SELECT 1 FROM resources r WHERE id=? AND collection='books' AND visible(r.path)", (tb,)).fetchone():
         tb = None
     prev = db.one(con, "SELECT current_grade FROM user_subjects WHERE username=? AND subject=?", (username, key))
+    if s.textbook_id is None and not _clean_text(s.textbook_other, 160) and not prev:  # a new subject with no book chosen gets the class textbook, if an admin set one
+        cb = con.execute("SELECT r.id FROM class_books c JOIN resources r ON r.path=c.path WHERE c.subject=? AND c.level=? AND r.collection='books' AND visible(r.path)", (key, level)).fetchone()
+        tb = cb["id"] if cb else None
     con.execute("""INSERT INTO user_subjects(username, subject, level, current_grade, target_grade, textbook_id, textbook_other, exam_date, position) VALUES(?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(username, subject) DO UPDATE SET level=excluded.level, current_grade=excluded.current_grade, target_grade=excluded.target_grade,
                    textbook_id=excluded.textbook_id, textbook_other=excluded.textbook_other, exam_date=excluded.exam_date, position=excluded.position""",

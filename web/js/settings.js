@@ -9,7 +9,7 @@ function Admin() {
   if (!data) return html`<div class="card"><${Spinner} label="Loading server status" /></div>`;
   const ix = data.index;
   return html`<div class="card stack">
-    <div class="card-title"><${Icon} name="settings" /><h2 class="grow">Server (admins only)</h2><button class="btn sm" onClick=${reload}>Refresh</button><button class="btn sm primary" onClick=${rescan}>Rescan drive</button></div>
+    <div class="card-title"><${Icon} name="settings" /><h2 class="grow">Server (admins only)</h2><a class="btn sm" href="#/admin">Admin tools</a><button class="btn sm" onClick=${reload}>Refresh</button><button class="btn sm primary" onClick=${rescan}>Rescan drive</button></div>
     <div class="row wrap small">
       <span class="chip ${ix.phase === 'idle' ? 'ok' : ix.phase === 'error' ? 'danger' : 'info'}">Indexer: ${ix.phase}</span>
       <span class="chip">${ix.text_done.toLocaleString()} / ${ix.text_total.toLocaleString()} files read</span>

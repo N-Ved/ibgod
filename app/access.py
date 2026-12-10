@@ -203,7 +203,9 @@ def bind(con: sqlite3.Connection, username: str) -> Policy:
     """Make `visible(r.path)` usable in this connection's queries for this user. Queries that use it on a connection
     that was not bound fail with an error instead of showing everything."""
     pol = policy(username)
-    con.create_function("visible", 1, lambda p: 1 if pol.visible(p) else 0, deterministic=True)
+    # Files an admin hid (resource_overrides.hidden) are invisible to everyone, admins included. Read per connection so changes apply at once.
+    hidden = {r[0] for r in con.execute("SELECT path FROM resource_overrides WHERE hidden=1")}
+    con.create_function("visible", 1, lambda p: 1 if p not in hidden and pol.visible(p) else 0, deterministic=True)
     return pol
 
 
