@@ -355,3 +355,104 @@ a.chip.event:hover { text-decoration: underline; }
 .event-row.focus { border-color: var(--color-accent); }
 .event-date { display: flex; flex-direction: column; min-width: 84px; }
 .upcoming-dates .row { align-items: flex-start; }
+
+/* Questions (the question bank). Only the content of questions needs its own rules; everything else reuses the classes above. */
+.qb-chips { display: flex; flex-wrap: wrap; gap: var(--space-2xs); align-items: center; }
+.qb-chips a.chip, a.chip.qb-link { text-decoration: none; color: var(--color-ink-2); }
+.qb-chips a.chip:hover { background: var(--color-rule); }
+.qb-chips .chip { white-space: normal; }
+.qb-row .res-ico.qb-st-right { background: var(--color-ok-soft); }
+.qb-row .res-ico.qb-st-partial { background: var(--color-warn-soft); }
+.qb-row .res-ico.qb-st-wrong { background: var(--color-danger-soft); }
+.qb-flag { color: var(--color-warn); display: inline-flex; vertical-align: -2px; }
+.qb-snippet { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.qb-dim { opacity: .6; transition: opacity var(--dur-micro) var(--ease-out); }
+.qb-browse { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: var(--space-md); align-items: start; }
+.qb-filters { position: sticky; top: var(--space-md); max-height: calc(100vh - 2 * var(--space-md)); overflow-y: auto; }
+.qb-card { border-top: 3px solid var(--subj, var(--color-rule)); }
+.qb-ref { font-size: var(--text-lg); }
+.qb-flagged { color: var(--color-warn); }
+.qb-ms-card { background: var(--color-paper-2); }
+.qb-nav .btn { min-width: 110px; }
+.qb-sticky { position: sticky; top: var(--space-xs); z-index: var(--z-raised); }
+.qb-timer { display: inline-flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
+.qb-timer b { font-size: var(--text-xl); letter-spacing: -0.02em; color: var(--color-ink); }
+.qb-timer.low b { color: var(--color-warn); }
+.qb-timer.over b { color: var(--color-danger); }
+.qb-markrow { display: flex; flex-direction: column; gap: var(--space-xs); padding-top: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); }
+
+/* the text of a question, markscheme or report */
+.qb-content { color: var(--color-ink); line-height: 1.6; overflow-wrap: anywhere; min-width: 0; }
+.qb-content > :first-child { margin-top: 0; }
+.qb-content p:last-child { margin-bottom: 0; }
+.qb-content img { display: inline-block; vertical-align: middle; max-width: 100%; height: auto; background: var(--color-on-strong); border-radius: var(--radius-sm); }
+.qb-content .qb-table { overflow-x: auto; max-width: 100%; margin: var(--space-xs) 0; }
+.qb-content table { border-collapse: collapse; font-size: var(--text-sm); }
+.qb-content th, .qb-content td { border: var(--rule-hair) solid var(--color-rule); padding: var(--space-2xs) var(--space-xs); vertical-align: top; }
+.qb-content pre, .qb-content code { font-family: var(--font-outlier); font-size: .9em; }
+.qb-content pre { overflow-x: auto; background: var(--color-paper-2); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-sm); }
+.qb-content blockquote { margin: var(--space-xs) 0; padding-left: var(--space-sm); border-left: 2px solid var(--color-rule); }
+.qb-content hr { border: 0; border-top: var(--rule-hair) solid var(--color-rule); }
+.qb-content .qb-stem { margin-bottom: var(--space-sm); }
+.qb-content .qb-part { margin: var(--space-sm) 0; }
+.qb-content .qb-part:has(> .qb-label) { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--space-sm); }
+.qb-content .qb-part:has(> .qb-label) > * { grid-column: 2; }
+.qb-content .qb-part:has(> .qb-label) > .qb-label { grid-column: 1; grid-row: 1; }
+.qb-content .qb-label { font-weight: 700; color: var(--color-ink); min-width: 2em; }
+.qb-content .qb-marks { display: block; text-align: right; justify-self: end; font-weight: 600; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.qb-ms { font-size: var(--text-sm); }
+/* maths: MathML is drawn by the browser; TeX has been turned into MathML by MathJax (no inline styles needed) */
+.qb-content math { font-size: 1.08em; max-width: 100%; }
+.qb-content math[display="block"], .qb-tex-block { margin: var(--space-xs) 0; overflow-x: auto; max-width: 100%; }
+.qb-tex-block { display: block; text-align: center; }
+.qb-tex-wait { color: var(--color-faint); }
+.qb-tex-bad { font-family: var(--font-outlier); font-size: .9em; color: var(--color-danger); white-space: pre-wrap; }
+.qb-content mrow.qb-enc-box { border: 1px solid currentColor; padding: 0.15em 0.3em; }
+.qb-content mrow.qb-enc-top { border-top: 1px solid currentColor; padding-top: 0.1em; }
+.qb-content mrow.qb-enc-bottom { border-bottom: 1px solid currentColor; padding-bottom: 0.1em; }
+.qb-content mrow.qb-enc-left { border-left: 1px solid currentColor; padding-left: 0.2em; }
+.qb-content mrow.qb-enc-right { border-right: 1px solid currentColor; padding-right: 0.2em; }
+
+/* a made-up paper: the sheet, its cover, numbered questions */
+.qb-paper { max-width: 820px; width: 100%; margin: 0 auto; padding: var(--space-xl) var(--space-xl); }
+.qb-cover { display: flex; flex-direction: column; gap: var(--space-sm); text-align: center; padding-bottom: var(--space-lg); margin-bottom: var(--space-lg); border-bottom: var(--rule-hair) solid var(--color-ink); }
+.qb-cover-title { font-size: var(--text-3xl); }
+.qb-cover-sub { color: var(--color-muted); font-weight: 600; }
+.qb-cover-facts { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-lg); margin: var(--space-xs) 0; }
+.qb-cover-facts dt { font-size: var(--text-xs); color: var(--color-muted); }
+.qb-cover-facts dd { margin: 0; font-weight: 700; font-size: var(--text-lg); }
+.qb-candidate { display: flex; align-items: flex-end; gap: var(--space-xs); text-align: left; }
+.qb-line { flex: 1; border-bottom: var(--rule-hair) solid var(--color-ink); height: 1.4em; }
+.qb-instr { text-align: left; }
+.qb-section-name { margin: var(--space-lg) 0 var(--space-xs); padding-bottom: var(--space-2xs); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.qb-q { margin: var(--space-lg) 0; }
+.qb-qhead { display: flex; justify-content: space-between; gap: var(--space-sm); margin-bottom: var(--space-xs); color: var(--color-ink); }
+.qb-qmarks { font-weight: 700; font-variant-numeric: tabular-nums; }
+.qb-end { margin-top: var(--space-lg); }
+.qb-msdoc { display: none; }
+
+@media (max-width: 820px) {
+  .qb-browse { grid-template-columns: minmax(0, 1fr); }
+  .qb-sticky { position: static; }
+  .qb-paper { padding: var(--space-md); }
+  .qb-cover-title { font-size: var(--text-2xl); }
+}
+
+/* printing a paper or its markscheme: black on white, no app around it, questions kept whole where they fit */
+@media print {
+  :root, :root[data-theme] { color-scheme: light !important; }
+  .update-bar, .overlay, .qb-noprint, .page-head.qb-noprint { display: none !important; }
+  html[data-print] .main { padding: 0; }
+  html[data-print] .page { display: block; max-width: none; }
+  .qb-paper, .qb-msdoc { border: 0; border-radius: 0; padding: 0; max-width: none; margin: 0; background: transparent; }
+  html[data-print="paper"] .qb-msdoc { display: none !important; }
+  html[data-print="ms"] .qb-paper { display: none !important; }
+  html[data-print="ms"] .qb-msdoc { display: block !important; }
+  .qb-cover { break-after: page; }
+  .qb-q { break-inside: avoid; }
+  .qb-q.qb-big { break-inside: auto; break-before: page; }
+  .qb-qhead, .qb-section-name { break-after: avoid; }
+  .qb-content img, .qb-content .qb-table { break-inside: avoid; }
+  .qb-content img { max-height: 40vh; width: auto; }
+  .qb-msdoc h2 { margin-bottom: var(--space-md); }
+}

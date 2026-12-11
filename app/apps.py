@@ -64,7 +64,7 @@ def for_user(username: str, cookie_header: str) -> list[dict]:
         if ok and a.get("filebrowser") and not access.policy(username).view:
             ok = False
         if ok:
-            out.append({k: a[k] for k in ("key", "name", "description", "url", "icon", "color") if k in a})
+            out.append({k: a[k] for k in ("key", "name", "description", "url", "icon", "color", "internal") if k in a})
     with _lock:
         _cache[key] = (time.time(), out)
     return out

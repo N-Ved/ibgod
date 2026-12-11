@@ -6,6 +6,7 @@ import { Today } from './today.js';
 import { Plan } from './plan.js';
 import { Subjects, SubjectPage } from './subjects.js';
 import { Library } from './library.js';
+import { Questions } from './questions.js';
 import { Techniques } from './techniques.js';
 import { Apps } from './apps.js';
 import { Settings } from './settings.js';
@@ -17,6 +18,7 @@ const NAV = [
   { path: 'plan', label: 'Plan', icon: 'calendar' },
   { path: 'subjects', label: 'Subjects', icon: 'target' },
   { path: 'library', label: 'Library', icon: 'layers' },
+  { path: 'questions', label: 'Questions', icon: 'pen' },
   { path: 'dates', label: 'Key dates', icon: 'flag' },
   { path: 'techniques', label: 'Study methods', icon: 'bulb' },
   { path: 'apps', label: 'Apps', icon: 'grid' },
@@ -101,6 +103,7 @@ function Shell() {
       : p === 'plan' ? html`<${Plan} query=${route.query} />`
       : p === 'subjects' ? (route.parts[1] ? html`<${SubjectPage} key=${route.parts[1]} subjectKey=${route.parts[1]} tab=${route.parts[2]} />` : html`<${Subjects} />`)
       : p === 'library' ? html`<${Library} query=${route.query} />`
+      : p === 'questions' ? html`<${Questions} parts=${route.parts} query=${route.query} />`
       : p === 'dates' ? html`<${KeyDates} query=${route.query} />`
       : p === 'techniques' ? html`<${Techniques} focus=${route.parts[1]} />`
       : p === 'apps' ? html`<${Apps} />`

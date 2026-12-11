@@ -116,6 +116,25 @@ Authelia session, so the answer follows Authelia's live access_control rules (fo
 `lldap_admin`). The Files card is also hidden without FileBrowser view permission. Results are cached for 5 minutes.
 To add a service, add an entry to `app/apps.json` and rebuild.
 
+## Question bank
+
+`#/questions` (also a card on the Apps page) puts every question bank on the server in one place: the IB Questionbank copies in
+`IB QUESTIONBANKS` (4th, 5th and 6th editions), Mortar & Pestle's JSON banks and RevisionDojo's practice questions. Students browse and
+filter by subject, level, paper, topic, marks and year, practise one question at a time (optionally timed at exam pace), make
+exam-style papers with a separate markscheme to print or sit against the clock, and get wrong answers back for review.
+
+- The questions live in `data/qbank.db`, built offline by `app/qbank_build.py` (+ `qbank_sources_extra.py`, mapping tables in
+  `qbank_map.py`) and only read by the app (`app/qbank.py`, `app/qbank_api.py`). Rebuild with `scripts/build-qbank.sh`; the build
+  report (`~/qb-build/report.md`) shows how every source page was used, the duplicate merges and topic coverage. It is not in the
+  daily backup: it can always be rebuilt. Students' attempts, flags and papers are (`qb_attempts`, `qb_flags`, `qb_papers`).
+- Duplicates: the same question from several editions/banks (same exam family + normalised reference, or equal question and
+  markscheme text within one subject) is stored once, keeping the most complete copy and the parts of all copies.
+- Who sees what: a question is shown only if at least one of its copies is visible to that person (FileBrowser rules for the
+  library copies, Authelia access to Pestle / Dojo for theirs). Images are served only for visible questions.
+- Old-syllabus questions are mapped to current topics (data-learned from questions the IB filed under both syllabi, plus hand
+  tables) and marked "older syllabus". Questions with parts missing from the source files are marked incomplete and are never
+  used in practice sets or generated papers.
+
 ## The planner in brief
 
 - Time is shared between subjects by level and grade gap; inside a subject it follows the grade band

@@ -20,7 +20,7 @@ from pathlib import Path
 from . import config
 
 log = logging.getLogger("ibgod.backup")
-TABLES = ["users", "user_subjects", "topic_state", "tasks", "day_overrides", "dismissed_issues", "grade_log", "paper_attempts", "resource_marks", "works", "events", "key_date_edits", "resource_overrides", "class_books", "admin_log"]
+TABLES = ["users", "user_subjects", "topic_state", "tasks", "day_overrides", "dismissed_issues", "grade_log", "paper_attempts", "resource_marks", "works", "events", "key_date_edits", "resource_overrides", "class_books", "admin_log", "qb_attempts", "qb_flags", "qb_papers"]
 KEEP = 14
 NAME_RE = re.compile(r"^students-\d{8}\.sqlite$")
 _thread: threading.Thread | None = None

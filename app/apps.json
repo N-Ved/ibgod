@@ -1,4 +1,5 @@
 [
+  {"key": "questions", "name": "Question bank", "description": "Every IB question on the server in one place: practise by topic, timed practice and full exam papers with markschemes.", "url": "/#/questions", "icon": "questions", "color": "#2f855a", "always": true, "internal": true},
   {"key": "files", "name": "Files", "description": "Browse and download everything on the study drive.", "url": "https://docs.n-ved.com/", "host": "docs.n-ved.com", "probe": "/n-ved/open-html.js", "icon": "folder", "color": "#2b7fd9", "filebrowser": true},
   {"key": "pestle", "name": "Mortar & Pestle", "description": "Practise IB exam-style questions and build topic tests.", "url": "https://pestle.n-ved.com/", "host": "pestle.n-ved.com", "probe": "/", "icon": "flask", "color": "#0ea5a0"},
   {"key": "village", "name": "Village", "description": "Archive of Revision Village resources.", "url": "https://village.n-ved.com/", "host": "village.n-ved.com", "probe": "/", "icon": "map", "color": "#e0792b"},

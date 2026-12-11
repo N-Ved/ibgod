@@ -12,6 +12,8 @@ def _list(name: str, default: str) -> list[str]:
 LIBRARY_ROOT = Path(os.environ.get("IBGOD_LIBRARY_ROOT", "/library")).resolve()
 DATA_DIR = Path(os.environ.get("IBGOD_DATA_DIR", "/data")).resolve()
 DB_PATH = DATA_DIR / "ibgod.db"
+# The question bank (built offline by app.qbank_build, never written by the app). Read at call time through this name.
+QBANK_PATH = Path(os.environ.get("IBGOD_QBANK_PATH") or (DATA_DIR / "qbank.db"))
 WEB_DIR = Path(os.environ.get("IBGOD_WEB_DIR", str(Path(__file__).resolve().parent.parent / "web"))).resolve()
 
 # Top-level folders of the library that are never indexed or served.

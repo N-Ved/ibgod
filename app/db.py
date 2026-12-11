@@ -256,6 +256,38 @@ CREATE TABLE IF NOT EXISTS admin_log(
   at TEXT NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT
 );
 
+-- ── question bank (student data only; the questions live in qbank.db and are keyed here by their stable `uid`) ──
+CREATE TABLE IF NOT EXISTS qb_attempts(
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+  uid TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  max INTEGER NOT NULL,
+  seconds INTEGER,
+  mode TEXT NOT NULL DEFAULT 'practice',
+  paper_id INTEGER,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS qb_att_user ON qb_attempts(username, uid);
+CREATE INDEX IF NOT EXISTS qb_att_paper ON qb_attempts(paper_id);
+CREATE TABLE IF NOT EXISTS qb_flags(
+  username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+  uid TEXT NOT NULL,
+  PRIMARY KEY(username, uid)
+);
+CREATE TABLE IF NOT EXISTS qb_papers(
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+  created TEXT NOT NULL,
+  title TEXT NOT NULL,
+  spec TEXT NOT NULL DEFAULT '{}',
+  items TEXT NOT NULL DEFAULT '{}',
+  total_marks INTEGER NOT NULL DEFAULT 0,
+  minutes INTEGER,
+  result TEXT
+);
+CREATE INDEX IF NOT EXISTS qb_papers_user ON qb_papers(username, id);
+
 """
 
 _init_lock = threading.Lock()

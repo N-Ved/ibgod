@@ -79,7 +79,7 @@ function PathTab({ d }) {
   </div>`;
 }
 
-function TopicRow({ subjectKey, t, done, onChange }) {
+function TopicRow({ subjectKey, t, done, qn, onChange }) {
   const [open, setOpen] = useState(false);
   const [res, setRes] = useState(null);
   useEffect(() => {
@@ -100,6 +100,7 @@ function TopicRow({ subjectKey, t, done, onChange }) {
     ${t.enabled ? html`<select class=${'input cov cov' + (t.coverage || 0)} aria-label=${'Coverage of ' + t.name} title=${STAGES[t.coverage || 0].plan} value=${t.coverage || 0}
       onChange=${(e) => save({ coverage: Number(e.target.value) })}>${STAGES.map((st) => html`<option value=${st.n}>${st.name}</option>`)}</select>` : null}
     ${t.enabled ? html`<${Confidence} value=${t.confidence || 0} onChange=${(c) => save({ confidence: c })} />` : null}
+    ${t.enabled && qn > 0 ? html`<a class="small nowrap" href=${`#/questions/browse?subject=${encodeURIComponent(subjectKey)}&topic=${encodeURIComponent(t.code)}`}>Practise ${plural(qn, 'question')}</a>` : null}
     ${open ? html`<div class="topic-res stack tight">
       ${!res ? html`<div class="hint"><span class="spinner"></span> Finding materials…</div>` : any ? html`
         <${ResourceGroup} title="Your copy" items=${res.yours} />
@@ -116,6 +117,9 @@ function TopicRow({ subjectKey, t, done, onChange }) {
 
 function TopicsTab({ d, setData }) {
   const [dirty, setDirty] = useState(false);
+  // How many exam questions each topic has (the question bank). Quietly absent while loading, on error, or before the bank is built.
+  const { data: qcounts } = useLoad(() => api(`/api/qb/topic-counts?subject=${encodeURIComponent(d.subject.key)}`).catch(() => null), [d.subject.key]);
+  const qn = (qcounts && qcounts.counts) || {};
   const [replanning, setReplanning] = useState(false);
   const replan = async () => { setReplanning(true); const res = await replanNow(true); setReplanning(false); if (res) setDirty(false); };
   const rated = d.units.flatMap((u) => u.topics).filter((t) => t.enabled && t.confidence).length;
@@ -152,7 +156,7 @@ function TopicsTab({ d, setData }) {
       <div class="card-title"><h3 class="grow">${u.name}</h3>
         <select class="input" style=${{ width: 'auto' }} aria-label=${'Set all of ' + u.name + ' to'} value="" onChange=${(e) => { if (e.target.value !== '') { bulk(u.code, Number(e.target.value)); e.target.value = ''; } }}>
           <option value="">Set unit to…</option>${STAGES.map((st) => html`<option value=${st.n}>${st.name}</option>`)}</select></div>
-      ${u.topics.map((t) => html`<${TopicRow} key=${t.code} subjectKey=${d.subject.key} t=${t} done=${d.done_by_topic[t.code]} onChange=${(body) => patch(t.code, body)} />`)}
+      ${u.topics.map((t) => html`<${TopicRow} key=${t.code} subjectKey=${d.subject.key} t=${t} done=${d.done_by_topic[t.code]} qn=${qn[t.code] || 0} onChange=${(body) => patch(t.code, body)} />`)}
     </div>`)}
   </div>`;
 }

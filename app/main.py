@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from . import access, admin, advice, apps, auth, backup, catalog, config, db, indexer, keydates, planfile, planner, search, works
+from . import access, admin, advice, apps, auth, backup, catalog, config, db, indexer, keydates, planfile, planner, qbank_api, search, works
 from .auth import User, current_user
 from .knowledge import FAMILY_TIPS, GRADE_BANDS, TECHNIQUES
 
@@ -57,6 +57,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="IB God", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.include_router(admin.router)
+app.include_router(qbank_api.router)
 
 
 @app.middleware("http")
@@ -1296,7 +1297,7 @@ def export(user: User = Depends(current_user)):
     out: dict = {"exported_at": now_iso(), "username": user.username}
     with ro_for(user) as con:
         out["profile"] = db.one(con, "SELECT username, display_name, email, created_at, settings FROM users WHERE username=?", (user.username,))
-        for table in ("user_subjects", "topic_state", "tasks", "day_overrides", "dismissed_issues", "grade_log", "paper_attempts", "resource_marks", "works", "events"):
+        for table in ("user_subjects", "topic_state", "tasks", "day_overrides", "dismissed_issues", "grade_log", "paper_attempts", "resource_marks", "works", "events", "qb_attempts", "qb_flags", "qb_papers"):
             out[table] = db.rows(con, f"SELECT * FROM {table} WHERE username=?", (user.username,))
     return JSONResponse(out, headers={"Content-Disposition": f'attachment; filename="ibgod-{user.username}.json"'})
 
