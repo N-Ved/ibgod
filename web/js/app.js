@@ -164,3 +164,5 @@ async function boot() {
 }
 boot();
 window.addEventListener('unhandledrejection', (e) => { if (e.reason && e.reason.status === 401) e.preventDefault(); });
+// installable app (Chrome on ChromeOS / Android): the service worker only adds an offline page
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
