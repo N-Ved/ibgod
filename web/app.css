@@ -400,6 +400,8 @@ a.chip.event:hover { text-decoration: underline; }
 .qb-content .qb-part:has(> .qb-label) > .qb-label { grid-column: 1; grid-row: 1; }
 .qb-content .qb-label { font-weight: 700; color: var(--color-ink); min-width: 2em; }
 .qb-content .qb-marks { display: block; text-align: right; justify-self: end; font-weight: 600; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.qb-content .qb-center { text-align: center; }
+.qb-content span.qb-right { float: right; margin-left: var(--space-sm); font-weight: 600; color: var(--color-muted); }
 .qb-ms { font-size: var(--text-sm); }
 /* maths: MathML is drawn by the browser; TeX has been turned into MathML by MathJax (no inline styles needed) */
 .qb-content math { font-size: 1.08em; max-width: 100%; }

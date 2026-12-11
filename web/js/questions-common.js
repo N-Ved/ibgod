@@ -72,9 +72,9 @@ export async function moreOfList() {
 }
 
 // ───────── words ─────────
-export const SOURCES = [['ibqb', 'IB past papers'], ['pestle', 'Mortar & Pestle practice'], ['dojo', 'RevisionDojo practice']];
+export const SOURCES = [['ibqb', 'IB past papers'], ['pestle', 'Mortar & Pestle practice'], ['dojo', 'RevisionDojo practice'], ['village', 'Revision Village practice']];
 export const levelLabel = (l) => (l === 'SLHL' ? 'SL and HL' : l || '');
-export const isDojo = (q) => /dojo/i.test((q && (q.source_label || q.source)) || '');
+export const isDojo = (q) => /dojo|village/i.test((q && (q.source_label || q.source)) || '');
 export function fmtSession(session, year) {
   if (!session && !year) return '';
   const m = /^([MN])(\d\d)$/.exec(session || '');

@@ -62,7 +62,7 @@ function Home() {
       <div class="res-list">${data.subjects.map((s) => html`<a class=${'res ' + (s.mine ? subjectClass(s.key) : 's8')} key=${s.key} href=${qhash('browse', { subject: s.key })}>
         <span class="res-ico"><span class="swatch"></span></span>
         <span class="grow"><div class="res-t">${s.name}${s.mine ? html` <span class="chip primary">yours</span>` : null}</div>
-          <div class="res-s">${s.total.toLocaleString()} questions${s.sources && s.sources.dojo ? ` · ${s.sources.dojo.toLocaleString()} practice` : ''}</div></span>
+          <div class="res-s">${s.total.toLocaleString()} questions${s.sources && (s.sources.dojo || s.sources.village) ? ` · ${((s.sources.dojo || 0) + (s.sources.village || 0)).toLocaleString()} practice` : ''}</div></span>
         <${Icon} name="right" size=${16} /></a>`)}</div>
       ${!data.subjects.length ? html`<div class="hint">No questions yet.</div>` : null}
     </div>

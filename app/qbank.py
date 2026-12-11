@@ -6,7 +6,7 @@ Identity: question ids change on every rebuild, so everything a student saves is
 Index   one in-memory summary of the whole bank (no html, ~20k small objects), rebuilt when the file changes
         (key = inode, mtime, size). Filters, counts and paper statistics run on it, so list queries take milliseconds.
 Access  a question is visible to a user when at least one of its sources is visible: an 'ibqb' page whose library path passes
-        access.policy(user).visible() (and is not hidden by an admin), or a 'pestle'/'dojo' page when the user can open that app.
+        access.policy(user).visible() (and is not hidden by an admin), or a 'pestle'/'dojo'/'village' page when the user can open that app.
         The visible set is cached per user (about 3 minutes, and dropped at once when FileBrowser's rules change or the bank is rebuilt).
 Papers  see generate(): the target size comes from the catalogue ("80 marks", "1A: 40 multiple-choice") because the bank holds
         only part of many real papers, so totals measured from it are too small; measured totals are kept for the report.
@@ -28,7 +28,7 @@ from datetime import datetime, timedelta
 from . import access, apps, catalog, config, db
 
 NOT_BUILT = "The question bank has not been built yet."
-SRC_BIT = {"ibqb": 1, "pestle": 2, "dojo": 4}
+SRC_BIT = {"ibqb": 1, "pestle": 2, "dojo": 4, "village": 8}
 BIT_SRC = {v: k for k, v in SRC_BIT.items()}
 VIS_TTL = 180
 REVIEW_DAYS = (1, 3, 7, 14, 30)
@@ -181,6 +181,8 @@ def _load(sig) -> Index:
     for lst in ix.by_subject.values():
         lst.sort(key=lambda m: m.id)
     for m in ix.by_id.values():  # real-paper groups, for the paper statistics (SLHL questions sit in both the SL and the HL paper)
+        if m.family.startswith("village:"):
+            continue   # Revision Village practice questions are not parts of any real paper
         for lv in (("HL", "SL") if m.level == "SLHL" else (m.level,)):
             ix.groups[(m.subject, m.family, m.session, m.tz, m.paper, lv)].append((m.marks or 0, m.qnum, m.section, m.mcq))
     return ix
@@ -465,12 +467,12 @@ def visible_source_rows(ix: Index, v: View, qid: int) -> list[tuple]:
 def source_label(source: str, edition: str | None) -> str:
     if source == "ibqb":
         return f"IB Questionbank, {ORD.get(str(edition), str(edition) + 'th')} edition" if edition else "IB Questionbank"
-    return {"pestle": "Mortar & Pestle", "dojo": "RevisionDojo"}.get(source, "Question bank")
+    return {"pestle": "Mortar & Pestle", "dojo": "RevisionDojo", "village": "Revision Village"}.get(source, "Question bank")
 
 
 def source_of(m: Meta) -> str:
-    """Where the kept content of this question comes from: ibqb, pestle or dojo."""
-    return m.edition if m.edition in ("pestle", "dojo") else "ibqb"
+    """Where the kept content of this question comes from: ibqb, pestle, dojo or village."""
+    return m.edition if m.edition in ("pestle", "dojo", "village") else "ibqb"
 
 
 def short_source(m: Meta, mask: int) -> str:
@@ -478,7 +480,9 @@ def short_source(m: Meta, mask: int) -> str:
         return f"IB past paper {m.year}" if m.year else "IB past paper"
     if mask & 2:
         return "Mortar & Pestle practice"
-    return "RevisionDojo practice"
+    if mask & 4:
+        return "RevisionDojo practice"
+    return "Revision Village practice"
 
 
 # ───────────────────────────── student state ─────────────────────────────

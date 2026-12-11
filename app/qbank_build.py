@@ -12,8 +12,8 @@ Pipeline
   5. WRITE    writes <out>.tmp, renames to <out>; writes report.md / report.json next to <work>.
 
 RECORD FORMAT (what a reader yields; plain dict, JSON-serialisable except `blobs`)
-  source      'ibqb' | 'pestle' | 'dojo'                       which reader produced it
-  edition     '4' | '5' | '6' | 'pestle' | 'dojo'              ranks copies: newest wins ties ('6' > '5' > '4'; others below, see EDITION_RANK)
+  source      'ibqb' | 'pestle' | 'dojo' | 'village'           which reader produced it
+  edition     '4' | '5' | '6' | 'pestle' | 'dojo' | 'village'   ranks copies: newest wins ties ('6' > '5' > '4'; others below, see EDITION_RANK)
   bank        bank folder name, e.g. '46-dp-physics'           (for display / reports)
   root        library-relative bank folder (access checks)     e.g. '.../questionbanks/46-dp-physics'
   path        library-relative page path (or other stable id)  -> question_sources.path
@@ -30,7 +30,8 @@ RECORD FORMAT (what a reader yields; plain dict, JSON-serialisable except `blobs
   command_terms  list of str
   q_html, ms_html, er_html   cleaned html (whole-question records) ; for fragments: part_q / part_ms / part_er and `stems` (list of html)
   sections    list of raw syllabus paths (' > ' joined) as on the page      -> topic mapping
-  topic_codes list of catalogue codes already known (pestle/dojo give tags directly)    (optional)
+  topic_codes list of catalogue codes already known (pestle/dojo/village give tags directly)    (optional)
+  mcq, section  (optional) facts the source states itself; they replace the detection rules in build_questions (village)
   images      list of image keys used in the html (library path or 'd:<sha1>')            -> images table
   images_missing  int
   text        plain text (search + duplicate checks)
@@ -326,7 +327,7 @@ def squash(text: str) -> str:
 
 LIB = Path(os.environ.get("IBGOD_LIBRARY_ROOT", "/library")).resolve()
 QB = LIB / "IB QUESTIONBANKS"
-EDITION_RANK = {"6": 6, "5": 5, "4": 4, "pestle": 3, "dojo": 1}
+EDITION_RANK = {"6": 6, "5": 5, "4": 4, "pestle": 3, "village": 2, "dojo": 1}
 
 # ───────────────────────── reference normaliser ─────────────────────────
 
@@ -848,11 +849,12 @@ CREATE INDEX IF NOT EXISTS pages_fp ON pages(fp);
 """
 
 
-def stage(work: Path, limit: int | None, procs: int, log, only: set | None = None) -> dict:
+def stage(work: Path, limit: int | None, procs: int, log, only: set | None = None, append: bool = False) -> dict:
+    """Read the sources into <work>/stage.db. append=True keeps the existing staging file and adds the named sources to it (their old rows must be gone)."""
     import zlib
     work.mkdir(parents=True, exist_ok=True)
     dbp = work / "stage.db"
-    if dbp.exists():
+    if dbp.exists() and not append:
         dbp.unlink()
     db = sqlite3.connect(dbp)
     db.executescript(STAGE_SCHEMA)
@@ -881,7 +883,11 @@ def stage(work: Path, limit: int | None, procs: int, log, only: set | None = Non
     db.commit()
     db.close()
     try:
-        (work / "enum_stats.json").write_text(json.dumps(_extra.ENUM_STATS))
+        old = {}
+        if append and (work / "enum_stats.json").exists():
+            old = json.loads((work / "enum_stats.json").read_text())
+        old.update(_extra.ENUM_STATS)   # sources staged now replace their entries, the others keep theirs
+        (work / "enum_stats.json").write_text(json.dumps(old))
     except Exception:
         pass
     return dict(counts)
@@ -1492,7 +1498,7 @@ def build_questions(stage_db, out, log, stats: Counter, examples: dict):
                     contrib = un["contrib"]
                     stats["questions whose parts were completed from other copies"] += 1
                     stats["parts added from other copies"] += len(un["labels"]) - n_before
-                    for ed_ in ("pestle", "dojo"):
+                    for ed_ in ("pestle", "dojo", "village"):
                         added = [l for l in un["labels"] if un["src"].get(l) == ed_ and l not in (labels_before or set())]
                         if added and best["rec"]["source"] != ed_:
                             stats[f"questions completed with parts from a {ed_} copy"] += 1
@@ -1517,7 +1523,7 @@ def build_questions(stage_db, out, log, stats: Counter, examples: dict):
                 marks = sum(x for x in pm if x); stats["marks from the parts that state them (page states none)"] += 1
             if marks != best["marks"]:
                 stats["marks taken as the sum of the parts' marks (differs from the page's Marks available)"] += 1
-            mcq = detect_mcq(rec["subject"], paper, marks, best["text"])
+            mcq = rec["mcq"] if rec.get("mcq") is not None else detect_mcq(rec["subject"], paper, marks, best["text"])   # Village states it itself
             if not marks and mcq:
                 marks = 1; stats["multiple-choice question without stated marks: 1"] += 1
             first = max(cands, key=lambda c: EDITION_RANK.get(c["edition"], 0))
@@ -1529,7 +1535,7 @@ def build_questions(stage_db, out, log, stats: Counter, examples: dict):
                     level = max(ibc, key=lambda c: EDITION_RANK.get(c["edition"], 0))["rec"]["level"]
             paper = paper or ""
             out.execute("INSERT INTO questions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
-                qid, uid, fam, rec["subject"], rec.get("syllabus") or "legacy", level, (paper + (rec.get("opt") or "")) or None, section_of(fam, paper, marks),
+                qid, uid, fam, rec["subject"], rec.get("syllabus") or "legacy", level, (paper + (rec.get("opt") or "")) or None, rec["section"] if "section" in rec else section_of(fam, paper, marks),
                 rec["session"], rec["year"], rec["month"], rec["tz"], rec["qnum"], rk, marks, mcq, calc_flag(fam, paper, rec["meta"].get("Paper")),
                 json.dumps(rec["command_terms"]), json.dumps(parts), fix_imgs(best["q"]), fix_imgs(best["ms"]), fix_imgs(best["er"]),
                 best["text"], best["missing"], best["edition"], is_incomplete(lab_all, bool(best["ms"]))))
@@ -1569,7 +1575,7 @@ def merge_equal_text(out, stats: Counter, examples: dict, log):
                          "WHERE _qh.subject=? AND _qh.h=?", (subject, h)).fetchall()
         # survivor: ms present, no missing images, best edition among ALL its pages (a pestle copy that completed parts must not demote it), uid last (stable)
         best_ed = {r[0]: max([EDITION_RANK.get(e, 0) for (e,) in out.execute("SELECT edition FROM question_sources WHERE question_id=?", (r[0],))] or [0]) for r in qs}
-        qs.sort(key=lambda r: (not r[3], r[4] > 0, -best_ed[r[0]], r[0]))
+        qs.sort(key=lambda r: (not r[3], r[1].startswith("village:"), r[4] > 0, -best_ed[r[0]], r[0]))   # a Village copy never takes over an IB/Pestle question
         keep, rest = qs[0], qs[1:]
         levels = {r[5] for r in qs}
         for r in rest:
@@ -1589,23 +1595,28 @@ def merge_equal_text(out, stats: Counter, examples: dict, log):
     return merges
 
 
+PRACTICE = {"pestle", "dojo", "village"}   # sources that are not IB past papers
+TWINS = {"dojo", "village"}                 # practice sources with their own question ids: the same stem can sit in them under two ids
+
+
 def merge_near_extra(out, stats: Counter, examples: dict, log):
     """Second de-duplication pass for the practice sources, after the equal-text pass. Same subject, 5-word shingle Jaccard:
     (a) a pestle-only or dojo-only question with >= 0.90 against a question that has an IB page (marks equal, or one side states none)
         is the same exam question under another label (e.g. Pestle 'paper 3' for the IB option papers 3ca/3dm...): merged into the IB one;
-    (b) two dojo-only questions with >= 0.98 (the same stem filed twice under different uuids/papers) and equal marks: merged.
+    (b) two practice-only questions (RevisionDojo and/or Revision Village, no Pestle or IB page) with >= 0.98 (the same stem filed twice under
+        different uuids/papers) and equal marks: merged.
     Lower scores are never merged (case studies share a long stem and differ in the question): they stay in the near-duplicate list."""
     srcs: dict = defaultdict(set)
     for qid, src in out.execute("SELECT question_id,source FROM question_sources"):
         srcs[qid].add(src)
     merges = []
     for (subject,) in out.execute("SELECT DISTINCT subject FROM questions").fetchall():
-        rows = out.execute("SELECT id,uid,text,marks,level FROM questions WHERE subject=?", (subject,)).fetchall()
-        if not any(srcs[r[0]] <= {"pestle", "dojo"} for r in rows):
+        rows = out.execute("SELECT id,uid,text,marks,level,images_missing FROM questions WHERE subject=?", (subject,)).fetchall()
+        if not any(srcs[r[0]] <= PRACTICE for r in rows):
             continue
         info = {r[0]: r for r in rows}
         sets, buckets = {}, defaultdict(list)
-        for id_, uid, text, marks, level in rows:
+        for id_, uid, text, marks, level, _miss in rows:
             w = re.findall(r"\w+", text.lower())
             if len(w) < 12:
                 continue
@@ -1618,7 +1629,7 @@ def merge_near_extra(out, stats: Counter, examples: dict, log):
             if 1 < len(ids) <= 40:
                 for i in range(len(ids)):
                     for j in range(i + 1, len(ids)):
-                        if srcs[ids[i]] <= {"pestle", "dojo"} or srcs[ids[j]] <= {"pestle", "dojo"}:
+                        if srcs[ids[i]] <= PRACTICE or srcs[ids[j]] <= PRACTICE:
                             cand[(ids[i], ids[j])] += 1
         pairs = []
         for (a, b), n in cand.items():
@@ -1630,8 +1641,8 @@ def merge_near_extra(out, stats: Counter, examples: dict, log):
             ia, ib = "ibqb" in srcs[a], "ibqb" in srcs[b]
             if ia != ib and sc >= 0.90 and same_marks:
                 pairs.append((-sc, a, b, "ib"))
-            elif srcs[a] == {"dojo"} and srcs[b] == {"dojo"} and sc >= 0.98 and ma == mb:
-                pairs.append((-sc, a, b, "dojo"))
+            elif srcs[a] <= TWINS and srcs[b] <= TWINS and sc >= 0.98 and ma == mb:
+                pairs.append((-sc, a, b, "twin"))
         gone: set = set()
         for nsc, a, b, kind in sorted(pairs):
             if a in gone or b in gone:
@@ -1639,7 +1650,7 @@ def merge_near_extra(out, stats: Counter, examples: dict, log):
             if kind == "ib":
                 keep, drop = (a, b) if "ibqb" in srcs[a] else (b, a)
             else:
-                keep, drop = sorted((a, b), key=lambda i: info[i][1])
+                keep, drop = sorted((a, b), key=lambda i: (bool(info[i][5]), info[i][1]))   # the copy whose pictures are all there survives
             out.execute("UPDATE OR IGNORE question_sources SET question_id=?, kept=0 WHERE question_id=?", (keep, drop))
             out.execute("DELETE FROM question_sources WHERE question_id=?", (drop,))
             out.execute("UPDATE _sections SET question_id=? WHERE question_id=?", (keep, drop))
@@ -1650,7 +1661,7 @@ def merge_near_extra(out, stats: Counter, examples: dict, log):
                 out.execute("UPDATE questions SET level='SLHL' WHERE id=?", (keep,))
             srcs[keep] |= srcs.pop(drop, set())
             gone.add(drop)
-            stats[f"merged_by_near_text ({'practice copy into IB question' if kind == 'ib' else 'dojo twin'})"] += 1
+            stats[f"merged_by_near_text ({'practice copy into IB question' if kind == 'ib' else 'practice twin'})"] += 1
             merges.append((info[keep][1], info[drop][1], round(-nsc, 3), kind))
         log(f"  near-merge {subject}: {len(gone)}")
     out.commit()
@@ -1842,8 +1853,8 @@ def audit_tags(out, tg) -> dict:
 def tag_from_neighbours(out, stats: Counter, log):
     """A question with no topic of its own takes the topics of its near-duplicate (same subject, Jaccard >= 0.75) that has some."""
     tagged = {q for (q,) in out.execute("SELECT DISTINCT question_id FROM question_topics")}
-    # RevisionDojo-only questions neither give nor take topics by text similarity (their syllabus can differ from the neighbour's)
-    dojo_only = {q for (q,) in out.execute("SELECT question_id FROM question_sources GROUP BY question_id HAVING SUM(source!='dojo')=0")}
+    # RevisionDojo-only / Revision Village-only questions neither give nor take topics by text similarity (their syllabus can differ from the neighbour's)
+    dojo_only = {q for (q,) in out.execute("SELECT question_id FROM question_sources GROUP BY question_id HAVING SUM(source NOT IN ('dojo','village'))=0")}
     tagged -= dojo_only
     subj = dict(out.execute("SELECT id,subject FROM questions"))
     adj = defaultdict(list)
@@ -2083,7 +2094,7 @@ def paper_totals(out) -> dict:
     """Sum of question marks per (family, session, paper, level, tz) against the most common total of that (family, level, paper)."""
     tot: dict = defaultdict(int)
     nq: dict = defaultdict(int)
-    for fam, ses, paper, lvl, tz, marks, qn in out.execute("SELECT family,session,paper,level,COALESCE(tz,''),marks,qnum FROM questions WHERE family NOT LIKE 'dojo:%'"):   # practice questions are not parts of an exam paper
+    for fam, ses, paper, lvl, tz, marks, qn in out.execute("SELECT family,session,paper,level,COALESCE(tz,''),marks,qnum FROM questions WHERE family NOT LIKE 'dojo:%' AND family NOT LIKE 'village:%'"):   # practice questions are not parts of an exam paper
         if paper.startswith("3") and qn and qn[0].isalpha():
             tz = f"{tz}/option {qn[0]}"   # paper 3 holds one block of questions per option: totals are per option
         for lv in (("SL", "HL") if lvl == "SLHL" else (lvl,)):
@@ -2104,9 +2115,9 @@ def paper_totals(out) -> dict:
         lo = sum(v for t, v in c.items() if t < mode); hi = sum(v for t, v in c.items() if t > mode)
         short += lo; over += hi; ok += nmode
         rows.append(dict(family=fam, level=lv, paper=paper, papers=n, expected=mode, at_expected=nmode, short=lo, over=hi))
-    nulls = out.execute("SELECT COUNT(*) FROM questions WHERE marks IS NULL AND family NOT LIKE 'dojo:%'").fetchone()[0]
-    zeros = out.execute("SELECT COUNT(*) FROM questions WHERE marks=0 AND family NOT LIKE 'dojo:%'").fetchone()[0]
-    nm = out.execute("SELECT subject,COUNT(*) FROM questions WHERE (marks IS NULL OR marks=0) AND family NOT LIKE 'dojo:%' GROUP BY subject").fetchall()
+    nulls = out.execute("SELECT COUNT(*) FROM questions WHERE marks IS NULL AND family NOT LIKE 'dojo:%' AND family NOT LIKE 'village:%'").fetchone()[0]
+    zeros = out.execute("SELECT COUNT(*) FROM questions WHERE marks=0 AND family NOT LIKE 'dojo:%' AND family NOT LIKE 'village:%'").fetchone()[0]
+    nm = out.execute("SELECT subject,COUNT(*) FROM questions WHERE (marks IS NULL OR marks=0) AND family NOT LIKE 'dojo:%' AND family NOT LIKE 'village:%' GROUP BY subject").fetchall()
     return dict(irregular_sessions=dict(irregular), papers=len(tot), at_expected=ok, short=short, over=over, rows=rows, marks_null=nulls, marks_zero=zeros, null_or_zero_by_subject=nm)
 
 
@@ -2361,8 +2372,9 @@ def main(argv=None):
     ap.add_argument("--work", default="/work/stage", help="scratch dir for the staging db (big, on disk)")
     ap.add_argument("--procs", type=int, default=3)
     ap.add_argument("--stage-only", action="store_true")
-    ap.add_argument("--sources", default=None, help="comma list of sources to read (ibqb,pestle,dojo); default all")
-    ap.add_argument("--reuse-stage", action="store_true")
+    ap.add_argument("--sources", default=None, help="comma list of sources to read (ibqb,pestle,dojo,village); default all")
+    ap.add_argument("--reuse-stage", action="store_true", help="keep <work>/stage.db; a wanted source that has no pages in it yet is read and added")
+    ap.add_argument("--restage", default=None, help="with --reuse-stage: comma list of sources to read again (their staged pages are replaced)")
     a = ap.parse_args(argv)
     log = lambda s: print(s, flush=True)
     t0 = time.time()
@@ -2373,6 +2385,22 @@ def main(argv=None):
         log("staging pages ...")
         c = stage(work, a.limit, a.procs, log, set(a.sources.split(",")) if a.sources else None)
         log(f"  staged {sum(v for k, v in c.items() if k.startswith('pages:'))} pages, rejected {sum(v for k, v in c.items() if k.startswith('rejected'))}")
+    else:
+        want = set(a.sources.split(",")) if a.sources else {n for n, _ in SOURCES}
+        redo = set(a.restage.split(",")) if a.restage else set()
+        have_db = sqlite3.connect(work / "stage.db")
+        staged = {r[0] for r in have_db.execute("SELECT DISTINCT source FROM pages")}
+        for src in redo & want:   # forget the old pages of a source that is read again
+            have_db.execute("DELETE FROM pages WHERE source=?", (src,))
+            have_db.execute("DELETE FROM rejects WHERE path LIKE ?", (src + "/%",))
+            staged.discard(src)
+        have_db.commit()
+        have_db.close()
+        todo = {n for n, _ in SOURCES if n in want and n not in staged}
+        if todo:
+            log(f"staging the sources missing from the reused stage: {sorted(todo)} ...")
+            c = stage(work, a.limit, a.procs, log, todo, append=True)
+            log(f"  staged {sum(v for k, v in c.items() if k.startswith('pages:'))} pages, rejected {sum(v for k, v in c.items() if k.startswith('rejected'))}")
     if a.stage_only:
         return
     sdb = sqlite3.connect(work / "stage.db")

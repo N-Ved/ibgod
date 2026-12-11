@@ -26,7 +26,7 @@ CODE_RE = re.compile(r"^[A-Za-z0-9.]{1,12}$")
 
 PAPER_RE = re.compile(r"^\d[A-Za-z0-9]{0,6}$")
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"}
-SOURCES = ("ibqb", "pestle", "dojo")
+SOURCES = tuple(qbank.SRC_BIT)
 
 
 def _now() -> str:
@@ -134,7 +134,7 @@ def subjects(ctx: qbank.Ctx = Depends(ctx_for)):
         eff = lvl or "HL"
         cur = qbank.current_codes(ix, key, eff)
         by_level = {"HL": 0, "SL": 0, "SLHL": 0}
-        srcs = {"ibqb": 0, "pestle": 0, "dojo": 0}
+        srcs = {name: 0 for name in qbank.SRC_BIT}
         cur_n = 0
         papers: dict[str, list[int]] = {}
         for m in vm:

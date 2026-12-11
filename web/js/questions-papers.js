@@ -89,7 +89,7 @@ async function waitMath(root, ms = 12000) {
 }
 
 function Marking({ paper, timer, onSaved }) {
-  const dojo = (q) => isDojo(q) || /dojo/i.test(q.uid || '');
+  const dojo = (q) => isDojo(q) || /dojo|village/i.test(q.uid || '');
   const qs = paper.sections.flatMap((s) => s.questions);
   const [scores, setScores] = useState(() => (paper.result && paper.result.scores) || {});
   const [open, setOpen] = useState({});
@@ -128,7 +128,7 @@ export function PaperView({ id }) {
   if (error) return html`<div class="page"><${ErrorBox} error=${error} retry=${reload} /></div>`;
   if (!paper) return html`<div class="page"><${Spinner} label="Loading the paper" /></div>`;
 
-  const dojo = (q) => isDojo(q) || /dojo/i.test(q.uid || '');
+  const dojo = (q) => isDojo(q) || /dojo|village/i.test(q.uid || '');
   const print = async (kind) => {
     if (kind === 'ms') { setPrintMs(true); await new Promise((r) => setTimeout(r, 60)); await waitMath(document.querySelector('.qb-msdoc')); } else await waitMath(paperRef.current);
     const root = document.documentElement;
