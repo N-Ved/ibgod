@@ -295,7 +295,11 @@ def get_image(image_id: int, request: Request, ctx: qbank.Ctx = Depends(ctx_for)
         root = config.LIBRARY_ROOT
         try:
             full = (root / r["path"]).resolve()
-            if not full.is_relative_to(root) or not full.is_file() or full.stat().st_size > 20_000_000:
+            # The page may be shared while the picture it points at is not: apply the library's own rules to the picture too.
+            if not full.is_relative_to(root) or full.relative_to(root).parts[0] in config.EXCLUDE_TOP or r["path"] in qbank._hidden_paths() \
+                    or not ctx.view.pol.visible(full.relative_to(root).as_posix()):
+                raise HTTPException(404, "Not found")
+            if not full.is_file() or full.stat().st_size > 20_000_000:
                 raise HTTPException(404, "Not found")
             data = full.read_bytes()
         except OSError:

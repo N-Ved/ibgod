@@ -1,6 +1,7 @@
 """Library queries: full-text search and the curated resource lists used by subject pages and the planner."""
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from urllib.parse import quote
@@ -99,7 +100,7 @@ def search(con: sqlite3.Connection, q: str, *, subject_tags: list[str] | None = 
     q_and = fts_query(q, "and", prefix_last=True)
     if not q_and:
         rows = db.rows(con, f"SELECT {RES_COLS} FROM resources r WHERE 1=1 {fsql} ORDER BY COALESCE(r.year,0) DESC, r.title LIMIT ? OFFSET ?", (*fparams, limit, offset))
-        return {"results": [public(r) for r in rows], "query": ""}
+        return {"results": [public(r) for r in rows if _on_disk(r)], "query": ""}
     try:
         title_rows = db.rows(con, f"""SELECT {RES_COLS}, bm25(res_fts, 6.0, 1.0) AS score FROM res_fts JOIN resources r ON r.id=res_fts.rowid
                                       WHERE res_fts MATCH ? {fsql} ORDER BY score LIMIT ? OFFSET ?""", (q_and, *fparams, limit, offset))
@@ -107,7 +108,8 @@ def search(con: sqlite3.Connection, q: str, *, subject_tags: list[str] | None = 
         title_rows = []
     for r in title_rows:
         seen.add(r["id"])
-        results.append(public(r))
+        if _on_disk(r):
+            results.append(public(r))
     need = limit - len(results)
     if need > 0:
         tagq = ""
@@ -124,7 +126,7 @@ def search(con: sqlite3.Connection, q: str, *, subject_tags: list[str] | None = 
             rows = []
         skipped = 0
         for r in rows:
-            if r["id"] in seen:
+            if r["id"] in seen or not _on_disk(r):
                 continue
             seen.add(r["id"])
             if skipped < offset and not title_rows:
@@ -134,6 +136,15 @@ def search(con: sqlite3.Connection, q: str, *, subject_tags: list[str] | None = 
             if len(results) >= limit:
                 break
     return {"results": results, "query": q}
+
+
+def _on_disk(r: dict) -> bool:
+    """False when the file was moved or deleted after the last scan. Its old text must not stay searchable if it was moved to a private folder."""
+    return os.path.lexists(config.LIBRARY_ROOT / r["path"])
+
+
+def _rows(con: sqlite3.Connection, sql: str, params=()) -> list[dict]:
+    return [r for r in db.rows(con, sql, params) if _on_disk(r)]
 
 
 def topic_resources(con: sqlite3.Connection, subject_key: str, level: str, topic: dict, textbook_id: int | None = None, per_kind: int = 4) -> dict:
@@ -147,7 +158,7 @@ def topic_resources(con: sqlite3.Connection, subject_key: str, level: str, topic
     code_variants = list({code, code.replace(".", ""), code.split(".")[0] + "." + code.split(".")[1] if "." in code else code})
     cph = ",".join("?" * len(code_variants))
     for coll, key in (("notes", "notes"), ("videos", "videos")):
-        out[key] = [public(r) for r in db.rows(con, f"""SELECT {RES_COLS} FROM resources r WHERE r.subject IN ({ph}) AND r.collection=? AND r.topic_code IN ({cph}) AND {lv} AND visible(r.path)
+        out[key] = [public(r) for r in _rows(con, f"""SELECT {RES_COLS} FROM resources r WHERE r.subject IN ({ph}) AND r.collection=? AND r.topic_code IN ({cph}) AND {lv} AND visible(r.path)
                                                          AND COALESCE(r.syllabus,'current')='current' ORDER BY (r.level=?) DESC, r.title LIMIT ?""",
                                                 (*tags, coll, *code_variants, level, level, per_kind))]
     # 2) Keyword matches in titles and text.
@@ -159,7 +170,7 @@ def topic_resources(con: sqlite3.Connection, subject_key: str, level: str, topic
             ksql = f" AND r.kind IN ({','.join('?' * len(kinds))})" if kinds else ""
             cur = " AND COALESCE(r.syllabus,'current')='current'" if cur_only else ""
             try:
-                return db.rows(con, f"""SELECT {RES_COLS} FROM res_fts JOIN resources r ON r.id=res_fts.rowid WHERE res_fts MATCH ? AND visible(r.path) AND r.subject IN ({ph})
+                return _rows(con, f"""SELECT {RES_COLS} FROM res_fts JOIN resources r ON r.id=res_fts.rowid WHERE res_fts MATCH ? AND visible(r.path) AND r.subject IN ({ph})
                                         AND r.collection IN ({cph_}){ksql}{cur} AND {lv} AND (r.lang IS NULL OR r.lang='en')
                                         ORDER BY bm25(res_fts, 8.0, 1.0) LIMIT ?""", (f"title:({title_expr})", *tags, *collections, *(kinds or []), level, n))
             except sqlite3.OperationalError:
@@ -178,11 +189,11 @@ def topic_resources(con: sqlite3.Connection, subject_key: str, level: str, topic
             if textbook_id:
                 rng = db.one(con, "SELECT chunk_lo, chunk_hi FROM resources r WHERE id=? AND visible(r.path)", (textbook_id,))
                 if rng and rng["chunk_lo"] is not None:
-                    rows = db.rows(con, f"""SELECT {RES_COLS}, c.page AS page, snippet(chunks, 0, '[[', ']]', ' … ', 14) AS snippet FROM chunks c JOIN resources r ON r.id=c.resource_id
+                    rows = _rows(con, f"""SELECT {RES_COLS}, c.page AS page, snippet(chunks, 0, '[[', ']]', ' … ', 14) AS snippet FROM chunks c JOIN resources r ON r.id=c.resource_id
                                             WHERE chunks MATCH ? AND c.rowid BETWEEN ? AND ? AND visible(r.path) ORDER BY c.rank LIMIT 3""", (f"text:({text_expr})", rng["chunk_lo"], rng["chunk_hi"]))
                     out["textbook"] = [public(r) for r in sorted(rows, key=lambda x: x["page"] or 0)]
             if not out["textbook"]:
-                rows = db.rows(con, f"""SELECT {RES_COLS}, c.page AS page, snippet(chunks, 0, '[[', ']]', ' … ', 14) AS snippet FROM chunks c JOIN resources r ON r.id=c.resource_id
+                rows = _rows(con, f"""SELECT {RES_COLS}, c.page AS page, snippet(chunks, 0, '[[', ']]', ' … ', 14) AS snippet FROM chunks c JOIN resources r ON r.id=c.resource_id
                                         WHERE chunks MATCH ? AND visible(r.path) AND r.kind IN ('textbook','revision_guide') AND COALESCE(r.syllabus,'current')='current' AND {lv}
                                         AND (r.lang IS NULL OR r.lang='en') ORDER BY c.rank LIMIT 12""", (f"{stag_q} AND ctag:cbooks AND text:({text_expr})", level))
                 seen: set[int] = set()

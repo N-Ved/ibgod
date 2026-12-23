@@ -507,7 +507,7 @@ class Images:
         for c in cand:
             try:
                 c = Path(os.path.normpath(c))
-                c.relative_to(LIB)
+                c.relative_to(QB)  # a page may only show pictures from the question bank folder, never from somebody's private one
             except Exception:
                 continue
             if _isfile(c):

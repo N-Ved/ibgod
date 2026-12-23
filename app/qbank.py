@@ -768,7 +768,11 @@ def _swap(rng, chosen, pool, target, tol, used_h):
                 chosen[i] = m
                 return chosen, sum(x.marks for x in chosen)
     # replace two picks by one or one by two (bounded)
+    have = Counter(m.marks for m in rest[:300])
+    sums = {a + b for a in have for b in have if a != b or have[a] > 1}
     for i in order[:12]:
+        if not any(abs(total - chosen[i].marks + x - target) <= tol for x in sums):
+            continue  # no two marks add up to what is missing: do not try all 90,000 pairs
         for m in rest[:300]:
             for m2 in rest[:300]:
                 if m is not m2 and m.h != m2.h and abs(total - chosen[i].marks + m.marks + m2.marks - target) <= tol:

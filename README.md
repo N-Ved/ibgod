@@ -193,6 +193,7 @@ python3 -I tests/t05_library.py          # what topics, searches and paper lists
 python3 -I tests/t09_coverage.py         # master checklist and clear-plan
 python3 -I tests/t10_access.py <dir>     # FileBrowser rules (needs dev-up.sh started with a scratch copy of FileBrowser's data)
 python3 -I tests/t11_works.py            # My works (needs a second copy as another user on 127.0.0.1:18082, see the file)
+python3 -I tests/t14_limits.py           # far-away dates, zip bombs and slow-to-parse pages must not stop the app
 deploy/dev-up.sh down
 ```
 

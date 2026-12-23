@@ -110,6 +110,10 @@ def _open() -> sqlite3.Connection:
         con.execute("SELECT 1 FROM users LIMIT 1")
         return con
     except sqlite3.Error:
+        # Reading the main file as-is skips the WAL. If that holds changes (a new deny rule, say), keep the last good data and try again.
+        wal = config.FB_DB + "-wal"
+        if os.path.exists(wal) and os.path.getsize(wal):
+            raise
         return sqlite3.connect(f"file:{config.FB_DB}?mode=ro&immutable=1", uri=True, timeout=5)
 
 
@@ -118,8 +122,11 @@ def _load() -> None:
     try:
         users = {}
         for username, admin, data in con.execute("SELECT username, perm_admin, user_data FROM users"):
-            d = json.loads(data)
-            scopes = {s.get("path"): s for s in (d.get("backendScopes") or [])}
+            try:
+                scopes = {s.get("path"): s for s in (json.loads(data).get("backendScopes") or [])}
+            except (AttributeError, TypeError, ValueError):  # this person sees nothing; everyone else's changes still apply
+                log.warning("unreadable FileBrowser user row for %r", username)
+                scopes = {}
             users[username.lower()] = {"admin": bool(admin), "scope": scopes.get(config.FB_SOURCE)}
         groups: dict[str, set] = {}
         for name, members in con.execute("SELECT name, members FROM groups"):
@@ -127,7 +134,7 @@ def _load() -> None:
                 m = json.loads(members)
             except (TypeError, ValueError):
                 m = []
-            for u in (m if isinstance(m, list) else list(m)):
+            for u in (m if isinstance(m, (list, dict)) else []):  # FileBrowser stores null for an empty group
                 groups.setdefault(str(u).lower(), set()).add(name)
         rules = []
         for source, path, data in con.execute("SELECT source, path, rule_data FROM access_rules"):

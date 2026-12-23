@@ -45,10 +45,13 @@ def r5(x: float) -> int:
 
 
 def parse_date(s: str | None) -> date | None:
+    """The date, or None when it is not one the planner can use. Planning walks day by day up to the last date while holding
+    the database write lock, so a date in the year 9999 would stop the app for everybody."""
     try:
-        return date.fromisoformat(s) if s else None
+        d = date.fromisoformat(s) if s else None
     except (ValueError, TypeError):
         return None
+    return d if d and 2000 <= d.year <= 2041 else None  # 2040 is the last exam session a student can pick
 
 
 # ───────────────────────── profile loading ─────────────────────────

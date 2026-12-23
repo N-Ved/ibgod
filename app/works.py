@@ -49,8 +49,10 @@ def sniff(data: bytes) -> str | None:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 names = set(z.namelist())
-                if "mimetype" in names and z.read("mimetype")[:40].strip() == b"application/epub+zip":
-                    return "epub"
+                if "mimetype" in names and z.getinfo("mimetype").compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    with z.open("mimetype") as f:  # only the start: the whole entry could unpack to gigabytes
+                        if f.read(64)[:40].strip() == b"application/epub+zip":
+                            return "epub"
                 if "word/document.xml" in names:
                     return "docx"
         except (zipfile.BadZipFile, KeyError, OSError, RuntimeError):

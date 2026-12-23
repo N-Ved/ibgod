@@ -29,13 +29,16 @@ _wake = threading.Event()
 MAX_PAGE_CHARS = 12000
 MAX_PAGES = 2000
 MAX_HTML_BYTES = 3_000_000
+MAX_PDF_TEXT = 40_000_000  # bytes of text kept from one PDF; a small file can unpack to far more
 PDF_TIMEOUT = 240
 
-_TAG_BLOCK = re.compile(r"(?is)<(script|style|noscript|svg|head)\b.*?</\1>")
+_BLOCK_OPEN = re.compile(r"(?i)<(script|style|noscript|svg|head)\b")
+_BLOCK_CLOSE = {n: re.compile(f"(?i)</{n}>") for n in ("script", "style", "noscript", "svg", "head")}
 _TAG = re.compile(r"(?s)<[^>]+>")
 _WS = re.compile(r"\s+")
 _TITLE = re.compile(r"(?is)<title[^>]*>(.*?)</title>")
 _H1 = re.compile(r"(?is)<h1[^>]*>(.*?)</h1>")
+_CRUMBS = re.compile(r"Path:\s*(.*?)\s*(?:Description|Directly related questions|Sub sections and their related questions)")
 _QCODE = re.compile(r"\b\d{2}[MN]\.\d[A-Za-z]?\.[A-Za-z]{2,3}\.")
 
 
@@ -53,12 +56,39 @@ def _clean(s: str) -> str:
     return _WS.sub(" ", s.replace("\x00", " ")).strip()
 
 
+# Files come from anyone who can upload to the docs folder, and a slow regular expression blocks the whole app while it runs.
+# These helpers give the same result as the plain patterns, but the time stays proportional to the size of the file.
+def _strip_blocks(s: str) -> str:
+    """Replace <script>...</script> and the like with a space. An opening tag that is never closed is left alone."""
+    out, pos, at, unclosed = [], 0, 0, set()
+    while m := _BLOCK_OPEN.search(s, at):
+        at, name = m.end(), m.group(1).lower().replace("\u017f", "s")
+        end = None if name in unclosed else _BLOCK_CLOSE[name].search(s, at)
+        if end is None:
+            unclosed.add(name)  # none after this point, so none for later tags either
+            continue
+        out += (s[pos:m.start()], " ")
+        pos = at = end.end()
+    return "".join(out) + s[pos:]
+
+
+def _strip_tags(s: str, repl: str = " ") -> str:
+    end = s.rfind(">") + 1  # no tag can end after the last '>'
+    return _TAG.sub(repl, s[:end]) + s[end:]
+
+
+def _first(pat: re.Pattern, start: str, s: str) -> re.Match | None:
+    """pat.search(s) for a pattern that begins with `start`: when the first place fails, all later ones do too."""
+    m = re.search(start, s, re.I)
+    return pat.match(s, m.start()) if m else None
+
+
 def html_to_text(raw: str) -> tuple[str, str, str]:
     """Return (title, h1, body text) of an HTML document without executing or trusting any of it."""
-    t = _TITLE.search(raw)
-    h = _H1.search(raw)
-    body = _TAG.sub(" ", _TAG_BLOCK.sub(" ", raw))
-    return (_clean(html.unescape(_TAG.sub(" ", t.group(1)))) if t else "", _clean(html.unescape(_TAG.sub(" ", h.group(1)))) if h else "", _clean(html.unescape(body)))
+    t = _first(_TITLE, "<title", raw)
+    h = _first(_H1, "<h1", raw)
+    body = _strip_tags(_strip_blocks(raw))
+    return (_clean(html.unescape(_strip_tags(t.group(1)))) if t else "", _clean(html.unescape(_strip_tags(h.group(1)))) if h else "", _clean(html.unescape(body)))
 
 
 def _low_priority() -> None:
@@ -68,12 +98,35 @@ def _low_priority() -> None:
         pass
 
 
+def _pdf_text(path: Path, pages: int, timeout: int) -> str:
+    """Output of pdftotext, at most MAX_PDF_TEXT bytes of it."""
+    cmd = ["pdftotext", "-enc", "UTF-8", "-q", "-l", str(pages), str(path), "-"]
+    late = threading.Event()
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, preexec_fn=_low_priority) as proc:
+        def stop_it():
+            late.set()
+            proc.kill()
+        timer = threading.Timer(timeout, stop_it)
+        timer.start()
+        try:
+            data = proc.stdout.read(MAX_PDF_TEXT)
+            more = len(data) == MAX_PDF_TEXT and proc.stdout.read(1)
+            if more:
+                proc.kill()
+            code = proc.wait()
+        finally:
+            timer.cancel()
+            proc.kill()
+    if late.is_set():
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    if code != 0 and not data:
+        raise RuntimeError(f"pdftotext exit {code}")
+    return data.decode("utf-8", "replace")
+
+
 def extract_pdf(path: Path) -> list[tuple[int, str]]:
-    proc = subprocess.run(["pdftotext", "-enc", "UTF-8", "-q", "-l", str(MAX_PAGES), str(path), "-"], capture_output=True, timeout=PDF_TIMEOUT, preexec_fn=_low_priority, check=False)
-    if proc.returncode != 0 and not proc.stdout:
-        raise RuntimeError(f"pdftotext exit {proc.returncode}")
     out = []
-    for i, page in enumerate(proc.stdout.decode("utf-8", "replace").split("\f"), start=1):
+    for i, page in enumerate(_pdf_text(path, MAX_PAGES, PDF_TIMEOUT).split("\f"), start=1):
         text = _clean(page)
         if len(text) >= 20:
             out.append((i, text[:MAX_PAGE_CHARS]))
@@ -83,10 +136,7 @@ def extract_pdf(path: Path) -> list[tuple[int, str]]:
 def extract_document(path: Path, ext: str) -> str:
     """Text of a student's own upload with paragraphs preserved (the library index does not need them, feedback does)."""
     if ext == "pdf":
-        proc = subprocess.run(["pdftotext", "-enc", "UTF-8", "-q", "-l", "400", str(path), "-"], capture_output=True, timeout=120, preexec_fn=_low_priority, check=False)
-        if proc.returncode != 0 and not proc.stdout:
-            raise RuntimeError("pdftotext failed")
-        raw = proc.stdout.decode("utf-8", "replace").replace("\x00", " ").replace("\f", "\n\n")
+        raw = _pdf_text(path, 400, 120).replace("\x00", " ").replace("\f", "\n\n")
     elif ext == "docx":
         with zipfile.ZipFile(path) as z:
             info = z.getinfo("word/document.xml")
@@ -94,7 +144,7 @@ def extract_document(path: Path, ext: str) -> str:
                 raise RuntimeError("document too large")
             xml = z.read("word/document.xml").decode("utf-8", "replace")
         xml = re.sub(r"<w:tab/>", " ", re.sub(r"</w:p>", "\n\n", xml))
-        raw = html.unescape(_TAG.sub("", xml))
+        raw = html.unescape(_strip_tags(xml, ""))
     else:
         with open(path, "rb") as f:
             raw = f.read(2_000_000).decode("utf-8", "replace")
@@ -112,7 +162,7 @@ def _zip_xml_texts(path: Path, pattern: str, limit: int = 400) -> list[tuple[int
                 continue
             raw = z.read(name).decode("utf-8", "replace")
             raw = re.sub(r"</(w:p|a:p|p|div|h\d|li|br)>", " \n", raw)
-            text = _clean(html.unescape(_TAG.sub(" ", _TAG_BLOCK.sub(" ", raw))))
+            text = _clean(html.unescape(_strip_tags(_strip_blocks(raw))))
             if len(text) >= 20:
                 out.append((i, text[:MAX_PAGE_CHARS]))
     return out
@@ -130,7 +180,7 @@ def extract_text(path: Path, ext: str, kind: str) -> tuple[list[tuple[int | None
             raw = f.read(MAX_HTML_BYTES).decode("utf-8", "replace")
         title, h1, body = html_to_text(raw)
         if kind in ("topic_questions", "markscheme") and "Path:" in body:
-            m = re.search(r"Path:\s*(.*?)\s*(?:Description|Directly related questions|Sub sections and their related questions)", body)
+            m = _CRUMBS.match(body, body.index("Path:"))  # if the first "Path:" has no end marker after it, no later one has
             if m:
                 crumbs = [c.strip() for c in m.group(1).split("»") if c.strip()]
                 if crumbs:
@@ -187,6 +237,11 @@ def scan() -> int:
             rel = os.path.relpath(full, root)
             if os.sep != "/":
                 rel = rel.replace(os.sep, "/")
+            try:
+                rel.encode("utf-8")
+            except UnicodeEncodeError:  # the database cannot store such a name; one of them used to stop the whole scan
+                log.warning("skipped a file whose name is not valid UTF-8: %r", rel)
+                continue
             try:
                 meta = catalog.classify(rel)
             except Exception:  # a single odd file name must never stop the scan

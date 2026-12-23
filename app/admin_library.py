@@ -30,7 +30,7 @@ _CLASSIFIED = "r.id, r.path, r.title, r.ext, r.collection, r.subject, r.level, r
 def _invalidate() -> None:
     """Student-facing caches in main.py hold resource lists and counts: drop them so a change shows at once."""
     from . import main  # late import: main imports this module
-    main._catalog_cache.update(at=0.0, data=None)
+    main._catalog_cache.clear()
     main._topic_cache.clear()
 
 

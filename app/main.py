@@ -142,15 +142,16 @@ def task_public(t: dict) -> dict:
 
 
 # ───────────────────────── session / profile ─────────────────────────
-_catalog_cache: dict = {"at": 0.0, "data": None}
+_catalog_cache: dict[str, tuple] = {}  # username -> (time, access policy, data); the counts only include files that person may see
 
 
-def catalogue() -> list[dict]:
-    if _catalog_cache["data"] is not None and time.time() - _catalog_cache["at"] < 600:
-        return _catalog_cache["data"]
+def catalogue(user: User) -> list[dict]:
+    pol, hit = access.policy(user.username), _catalog_cache.get(user.username)
+    if hit and hit[1] is pol and time.time() - hit[0] < 600:
+        return hit[2]
     items = {s["key"]: {**s, "resources": 0} for s in catalog.catalogue_summary()}
-    with db.ro() as con:
-        for r in db.rows(con, "SELECT subject, COUNT(*) n FROM resources WHERE subject IS NOT NULL AND path NOT IN (SELECT path FROM resource_overrides WHERE hidden=1) GROUP BY subject"):
+    with ro_for(user) as con:
+        for r in db.rows(con, "SELECT subject, COUNT(*) n FROM resources r WHERE subject IS NOT NULL AND visible(r.path) GROUP BY subject"):
             key = r["subject"]
             if key in items:
                 items[key]["resources"] = r["n"]
@@ -161,7 +162,7 @@ def catalogue() -> list[dict]:
                                   "levels": s["levels"], "family": s.get("family"), "language": s.get("language"), "resources": r["n"]}
     data = sorted(items.values(), key=lambda s: (s["group"], s["name"]))
     if any(s["resources"] for s in data):
-        _catalog_cache.update(at=time.time(), data=data)
+        _catalog_cache[user.username] = (time.time(), pol, data)
     return data
 
 
@@ -181,7 +182,7 @@ def me_payload(user: User) -> dict:
     idx = indexer.status()
     return {"build": BUILD, "username": user.username, "display_name": row.get("display_name") or user.name, "email": row.get("email") or user.email, "is_admin": user.is_admin,
             "onboarded": bool(row.get("onboarded")), "settings": settings, "subjects": subs, "today": planner.today_local().isoformat(),
-            "index": {"phase": idx["phase"], "text_done": idx["text_done"], "text_total": idx["text_total"]},
+            "index": {"phase": idx["phase"], "text_done": 100 * idx["text_done"] // max(1, idx["text_total"]), "text_total": 100 if idx["text_total"] else 0},
             "links": {"logout": config.LOGOUT_URL, "docs": config.DOCS_BASE, "view": config.VIEW_BASE}}
 
 
@@ -216,7 +217,7 @@ def ping(user: User = Depends(current_user)):
 
 @app.get("/api/catalog")
 def get_catalog(user: User = Depends(current_user)):
-    return {"subjects": catalogue(), "groups": catalog.GROUP_NAMES}
+    return {"subjects": catalogue(user), "groups": catalog.GROUP_NAMES}
 
 
 @app.get("/api/catalog/units")
@@ -542,7 +543,7 @@ def put_coverage_bulk(key: str, body: CoverageBulk, user: User = Depends(current
     return {"ok": True, "topics": len(topics)}
 
 
-_topic_cache: dict[tuple, tuple[float, dict]] = {}
+_topic_cache: dict[tuple, tuple[float, dict, access.Policy]] = {}
 
 
 @app.get("/api/subjects/{key}/topics/{code}/resources")
@@ -557,15 +558,16 @@ def topic_resources(key: str, code: str, user: User = Depends(current_user)):
             w = db.one(con, "SELECT * FROM works WHERE id=? AND username=?", (topic["work_id"], user.username))
             return {"notes": works.guides(con, w["title"], w.get("author")), "yours": [works.as_resource(w)] if w["stored_name"] else [],
                     "textbook": [], "videos": [], "questions": [], "pages": []}
-        ck = (key, row["level"], code, row["textbook_id"])
+        # Per person, and only while their FileBrowser access is unchanged: the lists hold only files this person may see.
+        ck, pol = (user.username, key, row["level"], code, row["textbook_id"]), access.policy(user.username)
         hit = _topic_cache.get(ck)
-        if hit and time.time() - hit[0] < 1800:
+        if hit and hit[2] is pol and time.time() - hit[0] < 1800:
             return hit[1]
         data = search.topic_resources(con, key, row["level"], topic, row["textbook_id"])
     if len(_topic_cache) > 3000:
         _topic_cache.clear()
     if any(data.values()):
-        _topic_cache[ck] = (time.time(), data)
+        _topic_cache[ck] = (time.time(), data, pol)
     return data
 
 
@@ -1224,7 +1226,7 @@ def library_overview(user: User = Depends(current_user)):
             core[key] = [search.public(r) for r in db.rows(con, f"SELECT {search.RES_COLS} FROM resources r WHERE r.subject=? AND visible(r.path) AND (r.lang IS NULL OR r.lang='en') ORDER BY r.collection, r.kind, r.title LIMIT 400", (key,))]
         saved = [search.public(r) for r in db.rows(con, f"""SELECT {search.RES_COLS}, m.status AS mark FROM resource_marks m JOIN resources r ON r.id=m.resource_id
                                                            WHERE m.username=? AND visible(r.path) ORDER BY m.updated_at DESC LIMIT 100""", (user.username,))]
-    return {"counts": counts, "general": general, "core": core, "saved": saved, "index": indexer.status()}
+    return {"counts": counts, "general": general, "core": core, "saved": saved}
 
 
 @app.get("/api/resources")
@@ -1339,7 +1341,7 @@ def admin_status(user: User = Depends(admin)):
 def admin_rescan(user: User = Depends(admin)):
     indexer.start()
     indexer.request_rescan()
-    _catalog_cache.update(at=0.0, data=None)
+    _catalog_cache.clear()
     _topic_cache.clear()
     return {"ok": True}
 

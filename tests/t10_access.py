@@ -35,6 +35,8 @@ before = physics_books_visible()
 s, srch = get("/api/search?q=" + q("Tsokos")); tsokos = [x for x in srch["results"] if x["collection"] == "books" and "Physics" in x["folder"]]
 expect(len(before) >= 3 and tsokos, "baseline: physics textbooks visible", (len(before), len(tsokos)))
 book_id = tsokos[0]["id"]
+s, tr = get("/api/subjects/physics/topics/C.5/resources")
+expect([x for x in tr.get("textbook", []) if x["folder"].startswith(HIDE.strip("/"))], "baseline: topic shows textbook pages")  # and fills the topic cache
 s, h, _ = call("GET", f"/api/files/{book_id}/open", raw=True); expect(s == 200, "baseline: book opens", s)
 
 # 1. deny everyone except admin (same shape as the real /Shaffy/ rule)
