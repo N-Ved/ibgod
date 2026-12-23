@@ -99,17 +99,16 @@ def search(con: sqlite3.Connection, q: str, *, subject_tags: list[str] | None = 
     seen: set[int] = set()
     q_and = fts_query(q, "and", prefix_last=True)
     if not q_and:
-        rows = db.rows(con, f"SELECT {RES_COLS} FROM resources r WHERE 1=1 {fsql} ORDER BY COALESCE(r.year,0) DESC, r.title LIMIT ? OFFSET ?", (*fparams, limit, offset))
-        return {"results": [public(r) for r in rows if _on_disk(r)], "query": ""}
+        rows = _page(con, f"SELECT {RES_COLS} FROM resources r WHERE 1=1 {fsql} ORDER BY COALESCE(r.year,0) DESC, r.title", fparams, limit, offset)
+        return {"results": [public(r) for r in rows], "query": ""}
     try:
-        title_rows = db.rows(con, f"""SELECT {RES_COLS}, bm25(res_fts, 6.0, 1.0) AS score FROM res_fts JOIN resources r ON r.id=res_fts.rowid
-                                      WHERE res_fts MATCH ? {fsql} ORDER BY score LIMIT ? OFFSET ?""", (q_and, *fparams, limit, offset))
+        title_rows = _page(con, f"""SELECT {RES_COLS}, bm25(res_fts, 6.0, 1.0) AS score FROM res_fts JOIN resources r ON r.id=res_fts.rowid
+                                    WHERE res_fts MATCH ? {fsql} ORDER BY score""", (q_and, *fparams), limit, offset)
     except sqlite3.OperationalError:
         title_rows = []
     for r in title_rows:
         seen.add(r["id"])
-        if _on_disk(r):
-            results.append(public(r))
+        results.append(public(r))
     need = limit - len(results)
     if need > 0:
         tagq = ""
@@ -145,6 +144,19 @@ def _on_disk(r: dict) -> bool:
 
 def _rows(con: sqlite3.Connection, sql: str, params=()) -> list[dict]:
     return [r for r in db.rows(con, sql, params) if _on_disk(r)]
+
+
+def _page(con: sqlite3.Connection, sql: str, params, limit: int, offset: int) -> list[dict]:
+    """One page of the rows whose file still exists. Pages stay full when files are missing: the Library page offers "Show more"
+    only after a full page, and counts what it has shown to ask for the next one."""
+    want, got, at, step = offset + limit, [], 0, offset + limit
+    while len(got) < want:
+        batch = db.rows(con, sql + " LIMIT ? OFFSET ?", (*params, step, at))
+        got += [r for r in batch if _on_disk(r)]
+        if len(batch) < step:
+            break
+        at, step = at + step, step * 4  # a whole folder was moved: take bigger steps
+    return got[offset:want]
 
 
 def topic_resources(con: sqlite3.Connection, subject_key: str, level: str, topic: dict, textbook_id: int | None = None, per_kind: int = 4) -> dict:

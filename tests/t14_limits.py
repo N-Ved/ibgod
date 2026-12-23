@@ -39,5 +39,22 @@ else:
         t = time.time(); indexer.html_to_text(page); expect(time.time() - t < 5, f"text extraction stays fast on repeated {name!r}")
     title, h1, text = indexer.html_to_text("<head><title>A &amp; B</title></head><h1>C</h1><script>no()</script><p>yes</p><style>never closed")
     expect((title, h1, text) == ("A & B", "C", "C yes never closed"), "text extraction keeps the visible text", (title, h1, text))
+
+try:
+    import sqlite3, tempfile; from pathlib import Path; from app import config, search
+except ImportError as e:
+    print("  SKIP paging checks:", e)
+else:
+    with tempfile.TemporaryDirectory() as d:
+        config.LIBRARY_ROOT = Path(d)
+        con = sqlite3.connect(":memory:"); con.row_factory = sqlite3.Row
+        con.execute("CREATE TABLE f(id INTEGER PRIMARY KEY, path TEXT)"); con.executemany("INSERT INTO f(path) VALUES(?)", [(f"{i:04}",) for i in range(1, 1001)])
+        here = [i for i in range(1, 1001) if i != 4 and not 40 <= i <= 700]  # one file and one whole folder were moved since the last scan
+        for i in here: (Path(d) / f"{i:04}").touch()
+        got = []
+        while True:
+            page = search._page(con, "SELECT id, path FROM f ORDER BY id", (), 30, len(got)); got += [r["id"] for r in page]
+            if len(page) < 30: break  # the Library page stops offering "Show more" here
+        expect(got == here, "search pages stay complete when files were moved after the last scan", len(got))
 reset()
 print("ALL PASS" if ok else "SOME FAILED")

@@ -147,7 +147,7 @@ _catalog_cache: dict[str, tuple] = {}  # username -> (time, access policy, data)
 
 def catalogue(user: User) -> list[dict]:
     pol, hit = access.policy(user.username), _catalog_cache.get(user.username)
-    if hit and hit[1] is pol and time.time() - hit[0] < 600:
+    if hit and hit[1] == pol and time.time() - hit[0] < 600:
         return hit[2]
     items = {s["key"]: {**s, "resources": 0} for s in catalog.catalogue_summary()}
     with ro_for(user) as con:
@@ -561,7 +561,7 @@ def topic_resources(key: str, code: str, user: User = Depends(current_user)):
         # Per person, and only while their FileBrowser access is unchanged: the lists hold only files this person may see.
         ck, pol = (user.username, key, row["level"], code, row["textbook_id"]), access.policy(user.username)
         hit = _topic_cache.get(ck)
-        if hit and hit[2] is pol and time.time() - hit[0] < 1800:
+        if hit and hit[2] == pol and time.time() - hit[0] < 1800:
             return hit[1]
         data = search.topic_resources(con, key, row["level"], topic, row["textbook_id"])
     if len(_topic_cache) > 3000:
