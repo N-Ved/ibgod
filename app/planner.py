@@ -355,11 +355,18 @@ def _subject_drafts(con: sqlite3.Connection, username: str, profile: dict, sub: 
     # Topics with nothing left to learn or practise start their reviews early, spread over the first quarter of the plan.
     review_only = [t["code"] for t in topics if t["code"] not in learn and t["code"] not in practice]
     early = {c: int((j / max(1, len(review_only))) * 0.25 * last) for j, c in enumerate(review_only)}
+    # Topics that still need work are spread by their place among each other, not in the whole syllabus: finished topics
+    # must not hold their old place, or a re-plan leaves the coming weeks empty and crowds everything into the end.
+    open_codes = {t["code"] for t in need_learn} | {t["code"] for t in need_prac}
+    n_open = max(1, len(open_codes))
+    open_before = [0]  # open_before[i]: open topics among the first i topics
+    for t in topics:
+        open_before.append(open_before[-1] + (t["code"] in open_codes))
     for i, t in enumerate(topics):
         code = t["code"]
         tname = t["name"] if t.get("work") else (f"{code} {t['name']}" if code and not t["name"].startswith(code) else t["name"])
         wk = t.get("work")
-        ideal_day = early[code] if code in early else int((i / n) * c_end)
+        ideal_day = early[code] if code in early else int((open_before[i] / n_open) * c_end)
         parent: Draft | None = None
         if code in learn:
             if wk:
@@ -384,8 +391,13 @@ def _subject_drafts(con: sqlite3.Connection, username: str, profile: dict, sub: 
                 parent.children.append((gaps[kk - 1], rv))
             else:
                 drafts.append(rv)
+    open_units = {t["unit_code"] for t in topics if t["code"] in open_codes}
+    done_units = list(dict.fromkeys(u[0] for u in unit_reviews if u[0] not in open_units))
     for ucode, uname, rnd, pos in unit_reviews:
-        base_day = int(((pos + 1) / n) * c_end)
+        if ucode in open_units:
+            base_day = int((open_before[pos + 1] / n_open) * c_end)
+        else:  # nothing left to learn in this unit: like finished topics, its reviews start in the first quarter
+            base_day = int((done_units.index(ucode) / len(done_units)) * 0.25 * last)
         rv = Draft(key, "review", f"Review: {uname}", 20, base_day + unit_gaps[rnd - 1], tips["review"], f"unit:{ucode}", {"phase": "review", "n": rnd}, last=last)
         rv.earliest = min(last, base_day + 1)
         drafts.append(rv)
