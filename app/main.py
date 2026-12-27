@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from . import access, admin, advice, apps, auth, backup, catalog, config, db, indexer, keydates, planfile, planner, qbank_api, search, works
+from . import access, admin, advice, apps, auth, backup, catalog, clock, config, db, indexer, keydates, planfile, planner, qbank_api, search, works
 from .auth import User, current_user
 from .knowledge import FAMILY_TIPS, GRADE_BANDS, TECHNIQUES
 
@@ -63,6 +63,7 @@ app.include_router(qbank_api.router)
 @app.middleware("http")
 async def security(request: Request, call_next):
     path = request.url.path
+    clock.use(request.cookies.get(clock.COOKIE))
     if path.startswith("/api/"):
         try:
             auth.csrf_guard(request)
@@ -107,7 +108,7 @@ def tx_for(user: User):
 
 
 def now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
+    return clock.now().isoformat(timespec="seconds")
 
 
 def check_key(key: str) -> str:
@@ -1314,6 +1315,7 @@ def delete_account(body: ConfirmIn, user: User = Depends(current_user)):
     with tx_for(user) as con:
         con.execute("DELETE FROM users WHERE username=?", (user.username,))
         con.execute("DELETE FROM usage_log WHERE username=?", (user.username,))
+        clock.forget(con, user.username)
         con.execute("DELETE FROM meta WHERE key=?", (f"plan:{user.username}",))
     shutil.rmtree(works.user_dir(user.username), ignore_errors=True)  # uploaded works
     auth.forget(user.username)

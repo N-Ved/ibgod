@@ -154,6 +154,9 @@ exam-style papers with a separate markscheme to print or sit against the clock, 
 - Every edit (move, resize, add, day off) is checked. New problems are shown immediately and can be dismissed; a
   dismissal lasts until the situation changes. "Re-plan" redistributes everything unfinished from today and keeps
   completed work and anything the student placed by hand.
+- "Today" is the date on the student's own device: the browser sends its time zone in the `ibgod_tz` cookie
+  (`app/clock.py`). Sessions are plain calendar dates, so they stay on their day when the student travels. Start-up jobs and
+  backups use the server's clock (`TZ`), and `python -m app.planfile` uses the student's last known time zone.
 - The evidence behind these choices, with sources, is in the app under **Study methods** (`app/knowledge.py`).
 
 
@@ -195,6 +198,7 @@ python3 -I tests/t10_access.py <dir>     # FileBrowser rules (needs dev-up.sh st
 python3 -I tests/t11_works.py            # My works (needs a second copy as another user on 127.0.0.1:18082, see the file)
 python3 -I tests/t14_limits.py           # far-away dates, zip bombs and slow-to-parse pages must not stop the app
 python3 -I tests/t15_replan.py           # re-planning part-way through must not leave the coming weeks empty
+python3 -I tests/t16_timezone.py         # "today" follows the student's device, and the plan does not move with it
 deploy/dev-up.sh down
 ```
 

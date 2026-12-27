@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 
-from . import config, db
+from . import clock, config, db
 
 _USER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
 _proxy_lock = threading.Lock()
@@ -85,6 +85,7 @@ def current_user(request: Request) -> User:
             con.execute("""INSERT INTO users(username, display_name, email, created_at, last_seen) VALUES(?,?,?,?,?)
                            ON CONFLICT(username) DO UPDATE SET last_seen=excluded.last_seen, email=CASE WHEN excluded.email<>'' THEN excluded.email ELSE users.email END""",
                         (username, name or username, email, stamp, stamp))
+    clock.remember(username)
     return User(username, name or username, email, groups)
 
 

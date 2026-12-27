@@ -12,7 +12,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import auth, catalog, db, keydates, planfile, planner, works
+from . import auth, catalog, clock, db, keydates, planfile, planner, works
 from .admin_common import admin_only, log_action
 from .auth import User
 
@@ -222,6 +222,7 @@ def delete_person(username: str, body: DeleteIn, user: User = Depends(admin_only
         counts = {"tasks": con.execute("SELECT COUNT(*) FROM tasks WHERE username=?", (u,)).fetchone()[0], "works": con.execute("SELECT COUNT(*) FROM works WHERE username=?", (u,)).fetchone()[0]}
         con.execute("DELETE FROM users WHERE username=?", (u,))
         con.execute("DELETE FROM usage_log WHERE username=?", (u,))
+        clock.forget(con, u)
         con.execute("DELETE FROM meta WHERE key=?", (f"plan:{u}",))
         log_action(con, user.username, "student_delete", {"student": u, **counts})
     shutil.rmtree(works.user_dir(u), ignore_errors=True)  # uploaded works
