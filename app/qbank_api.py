@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import auth, catalog, config, db, qbank
+from . import auth, catalog, clock, config, db, qbank
 from .auth import User, current_user
 
 router = APIRouter(prefix="/api/qb")
@@ -274,7 +274,7 @@ def get_question(ident: str, ctx: qbank.Ctx = Depends(ctx_for)):
             labels.append({"label": lab, "edition": edition if source == "ibqb" else None})
     atts = ctx.att.get(m.uid, [])
     out.update({"q_html": r["q_html"], "ms_html": r["ms_html"], "er_html": r["er_html"], "parts": js(r["parts"]), "command_terms": js(r["command_terms"]),
-                "sources": labels, "attempts": [{"score": a[0], "max": a[1], "at": a[2], "mode": a[3]} for a in atts[-20:]]})
+                "sources": labels, "attempts": [{"score": a[0], "max": a[1], "at": clock.show(a[2]), "mode": a[3]} for a in atts[-20:]]})
     return out
 
 
@@ -336,7 +336,7 @@ def add_attempt(body: AttemptIn, ctx: qbank.Ctx = Depends(ctx_for)):
         con.execute("INSERT INTO qb_attempts(username, uid, score, max, seconds, mode, paper_id, at) VALUES(?,?,?,?,?,?,?,?)",
                     (ctx.username, m.uid, body.score, body.max, body.seconds, body.mode, body.paper_id, _now()))
     st = qbank.review_state(qbank.attempts_of(ctx.username).get(m.uid, []))
-    return {"ok": True, "review_due": st["due"].isoformat(timespec="seconds") if st else None}
+    return {"ok": True, "review_due": clock.show(st["due"].isoformat(timespec="seconds")) if st else None}
 
 
 class FlagIn(BaseModel):
@@ -379,7 +379,7 @@ def review(subject: str | None = Query(default=None, max_length=40), ctx: qbank.
     out = []
     for when, m in due[:50]:
         it = qbank.item(ctx, m)
-        it["due"] = when.isoformat(timespec="seconds")
+        it["due"] = clock.show(when.isoformat(timespec="seconds"))
         out.append(it)
     return {"due": out, "due_total": len(due), "upcoming": upcoming}
 
@@ -418,7 +418,7 @@ def stats(subject: str | None = Query(default=None, max_length=40), ctx: qbank.C
         m = ix.by_uid.get(uid)
         if not m or m.id not in ctx.view.vis or (subject and m.subject != subject):
             continue
-        recent.append({"uid": uid, "ref": m.ref, "subject": m.subject, "paper": m.paper, "score": a[0], "max": a[1], "at": at, "mode": a[3]})
+        recent.append({"uid": uid, "ref": m.ref, "subject": m.subject, "paper": m.paper, "score": a[0], "max": a[1], "at": clock.show(at), "mode": a[3]})
         if len(recent) >= 10:
             break
     return {"attempted": tried, "marks_scored": sc, "marks_possible": pos, "by_topic": by_topic, "recent": recent}
@@ -506,10 +506,13 @@ def _paper_object(ctx: qbank.Ctx, row: dict) -> dict:
             qs.append({"number": i["n"], "id": r["id"], "uid": r["uid"], "ref": r["ref"], "source": qbank.source_of(ctx.ix.by_uid[r["uid"]]), "subject_name": (catalog.get_subject(ctx.ix.by_uid[r["uid"]].subject) or {}).get("name"), "marks": r["marks"], "q_html": r["q_html"], "ms_html": r["ms_html"], "parts": parts})
         sections.append({"name": s["name"], "questions": qs})
     sj = catalog.get_subject(spec["subject"]) or {}
+    result = json.loads(row["result"]) if row["result"] else None
+    if result:
+        result["at"] = clock.show(result.get("at"))
     return {"id": row["id"], "title": row["title"], "subject": spec["subject"], "subject_name": sj.get("name", spec["subject"]), "level": spec["level"], "paper": spec["paper"],
             "paper_label": spec.get("paper_label"), "total_marks": row["total_marks"], "minutes": row["minutes"], "calculator": spec.get("calculator"), "mcq": spec.get("mcq"),
-            "instructions": spec.get("instructions", []), "sections": sections, "missing": missing, "created": row["created"],
-            "result": json.loads(row["result"]) if row["result"] else None}
+            "instructions": spec.get("instructions", []), "sections": sections, "missing": missing, "created": clock.show(row["created"]),
+            "result": result}
 
 
 @router.post("/papers")
@@ -543,7 +546,7 @@ def list_papers(ctx: qbank.Ctx = Depends(ctx_for)):
             spec = json.loads(r["spec"])
             res = json.loads(r["result"]) if r["result"] else None
             out.append({"id": r["id"], "title": r["title"], "subject": spec["subject"], "level": spec["level"], "paper": spec["paper"], "total_marks": r["total_marks"],
-                        "minutes": r["minutes"], "created": r["created"], "status": "done" if res else "new",
+                        "minutes": r["minutes"], "created": clock.show(r["created"]), "status": "done" if res else "new",
                         "score": sum(res["scores"].values()) if res else None})
     return {"papers": out}
 

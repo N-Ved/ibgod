@@ -19,7 +19,7 @@ import json
 import sqlite3
 from datetime import date, datetime, timedelta
 
-from . import access, catalog, db, planner
+from . import access, catalog, clock, db, planner
 
 KINDS = ("learn", "practice", "review", "mixed", "prep", "paper", "paper_review", "coursework", "final", "custom")
 MAX_TASKS = 3000
@@ -99,7 +99,7 @@ def export(con: sqlite3.Connection, username: str) -> dict:
         if t["origin"] == "manual":
             x["added_by_hand"] = True
         out.append(x)
-    return {"format": "ibgod-plan", "version": 1, "title": info.get("title") or "Exported plan", "note": info.get("note") or "", "exported_at": datetime.now().isoformat(timespec="seconds"), "tasks": out}
+    return {"format": "ibgod-plan", "version": 1, "title": info.get("title") or "Exported plan", "note": info.get("note") or "", "exported_at": clock.now().isoformat(timespec="seconds"), "tasks": out}
 
 
 def check(con: sqlite3.Connection, username: str, plan: dict, today: date | None = None) -> dict:
@@ -227,7 +227,7 @@ def load(con: sqlite3.Connection, username: str, plan: dict, today: date | None 
     for ds, v in res["days"].items():
         con.execute("INSERT INTO day_overrides(username, date, minutes, note) VALUES(?,?,?,?) ON CONFLICT(username, date) DO UPDATE SET minutes=excluded.minutes, note=excluded.note",
                     (username, ds, v["minutes"], v["note"]))
-    now = datetime.now().isoformat(timespec="seconds")
+    now = clock.now().isoformat(timespec="seconds")
     con.executemany("INSERT INTO tasks(username,subject,kind,title,detail,topic_code,date,minutes,status,pinned,origin,meta,sort,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     [(username, r["subject"], r["kind"], r["title"], r["detail"], r["topic_code"], r["date"], r["minutes"], "todo", 0, "custom", json.dumps(r["meta"]), i, now)
                      for i, r in enumerate(res["rows"])])
@@ -279,7 +279,7 @@ def catch_up(con: sqlite3.Connection, username: str, today: date | None = None) 
         moved += 1
     info = db.get_meta(con, f"plan:{username}", {}) or {}
     todo = con.execute("SELECT COUNT(*) FROM tasks WHERE username=? AND status='todo'", (username,)).fetchone()[0]
-    info.update(mode="custom", generated_at=datetime.now().isoformat(timespec="seconds"), start=today.isoformat(), tasks=todo, dropped=len(stuck), moved=moved, unplaced=len(stuck))
+    info.update(mode="custom", generated_at=clock.now().isoformat(timespec="seconds"), start=today.isoformat(), tasks=todo, dropped=len(stuck), moved=moved, unplaced=len(stuck))
     info.setdefault("subjects", {})
     db.set_meta(con, f"plan:{username}", info)
     return info
@@ -296,6 +296,7 @@ def main(argv: list[str]) -> int:
         if not con.execute("SELECT 1 FROM users WHERE username=?", (user,)).fetchone():
             print(f"No user {user!r}")
             return 1
+        clock.use_last_known(con, user)
         if cmd == "brief":
             json.dump(brief(con, user), sys.stdout, ensure_ascii=False, indent=1)
             return 0

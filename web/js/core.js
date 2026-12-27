@@ -7,7 +7,17 @@ export class ApiError extends Error {
   constructor(status, detail) { super(detail); this.status = status; }
 }
 
+/** Tell the server this device's time zone, so "today" is the student's own date. Sent as a cookie so that downloads carry it too. */
+let zoneSent = null;
+function sendZone() {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!zone || zone === zoneSent) return;
+  document.cookie = `ibgod_tz=${zone}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+  zoneSent = zone;
+}
+
 export async function api(path, { method = 'GET', body, form, signal, raw } = {}) {
+  sendZone();
   const headers = { 'X-IBGod': '1', Accept: 'application/json' };
   let payload;
   if (form) payload = form;
