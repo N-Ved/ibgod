@@ -16,7 +16,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from . import access, catalog, db, works
+from . import access, catalog, clock, db, works
 from .knowledge import GRADE_BANDS
 
 KIND_ORDER = {"review": 0, "learn": 1, "practice": 2, "mixed": 3, "prep": 3, "paper": 4, "paper_review": 5, "coursework": 6, "final": 7, "custom": 8}
@@ -37,7 +37,7 @@ DEFAULT_WEEK = [90, 90, 90, 90, 0, 180, 180]  # Mon..Sun minutes; one rest day b
 
 
 def today_local() -> date:
-    return datetime.now().date()
+    return clock.today()
 
 
 def r5(x: float) -> int:
@@ -479,7 +479,7 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
     subs = profile["subjects"]
     start = max(today, parse_date(profile["settings"].get("start_date")) or today)
     ends = {s["subject"]: subject_end(profile, s) for s in subs}
-    summary: dict = {"generated_at": datetime.now().isoformat(timespec="seconds"), "start": start.isoformat(), "subjects": {}, "tasks": 0, "dropped": 0}
+    summary: dict = {"generated_at": clock.now().isoformat(timespec="seconds"), "start": start.isoformat(), "subjects": {}, "tasks": 0, "dropped": 0}
     keep_sql = "status<>'todo' OR origin='manual'" + (" OR pinned=1" if keep_pinned else "")
     con.execute(f"DELETE FROM tasks WHERE username=? AND NOT ({keep_sql})", (username,))
     if not keep_pinned:
@@ -518,7 +518,7 @@ def generate(con: sqlite3.Connection, username: str, today: date | None = None, 
                 if t["kind"] != "review":
                     day_subjects.setdefault(i, set()).add(t["subject"] or "")
 
-    now = datetime.now().isoformat(timespec="seconds")
+    now = clock.now().isoformat(timespec="seconds")
     rows = []
 
     def fits(i: int, d: Draft, strict: bool) -> bool:

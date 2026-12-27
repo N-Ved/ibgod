@@ -46,11 +46,19 @@ function useRoute() {
 // Keep the Authelia session alive only while the student is really using the page.
 let lastActivity = Date.now();
 ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => { lastActivity = Date.now(); }, { passive: true, capture: true }));
-// Also notices when the app itself was updated, so an old open tab offers a reload instead of running stale code.
+// Also notices when the app itself was updated, so an old open tab offers a reload instead of running stale code, and when
+// the date changed (midnight, or a new time zone after a flight), so the page moves on to the new day.
+// Not while a dialog is open, a field is in use or a question timer may be running: the next check does it instead.
+const isEditing = () => !!document.querySelector('.overlay') || /^#\/(questions|setup)/.test(location.hash) || ['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement || {}).tagName);
 function checkAlive() {
   const playing = [...document.querySelectorAll('video, audio')].some((m) => !m.paused);
   if (document.visibilityState === 'visible' && (playing || Date.now() - lastActivity < 4 * 60 * 1000) && !store.get().sessionLost) {
-    api('/api/ping').then((r) => { const mine = store.get().me && store.get().me.build; if (r && r.build && mine && r.build !== mine) store.set({ updateReady: true }); }).catch(() => {});
+    api('/api/ping').then((r) => {
+      const { me } = store.get();
+      if (!me || !r) return;
+      if (r.build && r.build !== me.build) store.set({ updateReady: true });
+      if (r.today && r.today !== me.today && !isEditing()) refreshMe().catch(() => {});
+    }).catch(() => {});
   }
 }
 setInterval(checkAlive, 110 * 1000);
@@ -126,7 +134,7 @@ function Shell() {
     <div>
       <header class="topbar"><a class="brand" href="#/today"><span class="brand-mark"><${Icon} name="spark" size=${18} /></span> IB God</a><span class="grow"></span><a class="btn ghost icon" href="#/settings" aria-label="Settings"><${Icon} name="user" /></a></header>
       ${updateReady ? html`<div class="update-bar"><span class="grow">A new version of IB God is ready.</span><button class="btn sm primary" onClick=${() => location.reload()}>Reload</button></div>` : null}
-      <main class="main">
+      <main class="main" key=${me.today}>
         ${indexing ? html`<div class="page"><div class="banner"><span class="spinner"></span><div>The library is still being indexed (${Math.round((100 * me.index.text_done) / me.index.text_total)}%). Search and topic materials fill in as it finishes.</div></div></div>` : null}
         ${view}
       </main>
