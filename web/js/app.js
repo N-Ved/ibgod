@@ -124,7 +124,7 @@ function Shell() {
   const indexing = me.index && me.index.phase !== 'idle' && me.index.text_total > 0 && me.index.text_done < me.index.text_total;
   return html`<div class="shell">
     <nav class="sidebar" aria-label="Main">
-      <a class="brand" href="#/today"><span class="brand-mark"><${Icon} name="spark" size=${18} /></span> IB God</a>
+      <a class="brand" href="#/today"><img class="brand-mark" src="/icons/icon.svg" alt="" /> IB God</a>
       ${NAV.map((n) => html`<a class=${'nav-item' + (active === n.path ? ' active' : '')} href=${'#/' + n.path}><${Icon} name=${n.icon} /> ${n.label}${n.path === 'plan' && issueCount ? html`<span class="badge">${issueCount}</span>` : null}</a>`)}
       <div class="nav-foot">
         <div class="ellipsis">${me.display_name}</div>
@@ -132,7 +132,7 @@ function Shell() {
       </div>
     </nav>
     <div>
-      <header class="topbar"><a class="brand" href="#/today"><span class="brand-mark"><${Icon} name="spark" size=${18} /></span> IB God</a><span class="grow"></span><a class="btn ghost icon" href="#/settings" aria-label="Settings"><${Icon} name="user" /></a></header>
+      <header class="topbar"><a class="brand" href="#/today"><img class="brand-mark" src="/icons/icon.svg" alt="" /> IB God</a><span class="grow"></span><a class="btn ghost icon" href="#/settings" aria-label="Settings"><${Icon} name="user" /></a></header>
       ${updateReady ? html`<div class="update-bar"><span class="grow">A new version of IB God is ready.</span><button class="btn sm primary" onClick=${() => location.reload()}>Reload</button></div>` : null}
       <main class="main" key=${me.today}>
         ${indexing ? html`<div class="page"><div class="banner"><span class="spinner"></span><div>The library is still being indexed (${Math.round((100 * me.index.text_done) / me.index.text_total)}%). Search and topic materials fill in as it finishes.</div></div></div>` : null}

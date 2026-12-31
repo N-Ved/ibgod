@@ -196,7 +196,7 @@ export function Onboarding({ editing }) {
   ];
 
   return html`<div class="wizard">
-    <div class="row"><span class="brand-mark"><${Icon} name="spark" size=${18} /></span><strong>IB God</strong><span class="grow"></span><span class="hint">Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}</span>
+    <div class="row"><img class="brand-mark" src="/icons/icon.svg" alt="" /><strong>IB God</strong><span class="grow"></span><span class="hint">Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}</span>
       ${editing ? html`<a class="btn sm" href="#/settings">Cancel</a>` : null}</div>
     <div class="wizard-steps">${STEPS.map((_, i) => html`<i class=${i <= step ? 'on' : ''}></i>`)}</div>
     ${pages[step]()}
