@@ -26,11 +26,14 @@ async function measure(file, pick) {
   const start = performance.now();
   const task = pdfjs.getDocument({ range: new Transport(size, new Uint8Array(0)), disableAutoFetch: true, disableStream: true, rangeChunkSize: opt.chunk, verbosity: 0, useSystemFonts: false,
     standardFontDataUrl: path.join(lib, 'standard_fonts') + '/', cMapUrl: path.join(lib, 'cmaps') + '/', wasmUrl: path.join(lib, 'wasm') + '/' });
-  const pdf = await task.promise, opened = performance.now() - start, n = pick(pdf.numPages);
-  await (await pdf.getPage(n)).getOperatorList();
-  const s = ((performance.now() - start) / 1000).toFixed(1);
-  await task.destroy(); fs.closeSync(fd);
-  return `p${n}: ${s}s (open ${(opened / 1000).toFixed(1)}s) ${stats.requests} req ${(stats.bytes / 1e6).toFixed(1)}MB`;
+  try {
+    const pdf = await task.promise, opened = performance.now() - start, n = pick(pdf.numPages);
+    await (await pdf.getPage(n)).getOperatorList();
+    const s = ((performance.now() - start) / 1000).toFixed(1);
+    return `p${n}: ${s}s (open ${(opened / 1000).toFixed(1)}s) ${stats.requests} req ${(stats.bytes / 1e6).toFixed(1)}MB`;
+  } finally {
+    try { await task.destroy(); } finally { fs.closeSync(fd); }
+  }
 }
 
 for (const file of args) {

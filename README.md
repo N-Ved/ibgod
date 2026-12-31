@@ -187,7 +187,7 @@ a network where Caddy is reachable.
 - Requests that change anything need a custom header and same-origin checks (plus Caddy's `same_origin_only`), so pages
   on sibling sites such as `view.n-ved.com` cannot act on a student's behalf.
 - Strict Content-Security-Policy (no inline or third-party scripts; the one UI library is vendored:
-  `web/vendor/preact-htm.js`, htm 3.1.1 + Preact, sha256 `72284e8e9079c87817145df1110f74e8a2aa040b2fc384922e18dfcb46fc1fd7`; the book reader's PDF library is `web/vendor/pdfjs`, pdfjs-dist 6.5.438).
+  `web/vendor/preact-htm.js`, htm 3.1.1 + Preact, sha256 `72284e8e9079c87817145df1110f74e8a2aa040b2fc384922e18dfcb46fc1fd7`; the book reader's PDF library is `web/vendor/pdfjs`, pdfjs-dist 6.5.438 with the page-lookup changes in its `ibgod.patch`).
 - Files are addressed by index id, never by path; HTML from the drive is never rendered on this origin.
 - Container: non-root, read-only root filesystem, all capabilities dropped, memory/process limits, no internet.
 - Each student sees only their own plan and progress, can export everything, and can delete it all.

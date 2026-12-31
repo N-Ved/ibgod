@@ -1,0 +1,51 @@
+--- a/pdf.worker.mjs
++++ b/pdf.worker.mjs
+@@ -8724,10 +8724,16 @@
+   getStream() {
+     return this.stream;
+   }
++  // IB God: reading straight on (a long cross-reference table) asks for twice as much each time, up to 16 chunks, instead of one chunk per round trip.
++  #readOnFrom = -1;
++  #readAhead = 0;
+   requestRange(begin, end) {
+     end = Math.min(end, this.length);
+     const beginChunk = this.getBeginChunk(begin);
+-    const endChunk = this.getEndChunk(end);
++    let endChunk = this.getEndChunk(end);
++    this.#readAhead = beginChunk === this.#readOnFrom ? Math.min(Math.max(1, this.#readAhead * 2), 15) : 0;
++    endChunk = Math.min(endChunk + this.#readAhead, this.getEndChunk(this.length));
++    this.#readOnFrom = endChunk;
+     const chunks = [];
+     for (let chunk = beginChunk; chunk < endChunk; ++chunk) {
+       chunks.push(chunk);
+@@ -47640,6 +47646,16 @@
+         }
+         throw new FormatError("Page dictionary kids object is not an array.");
+       }
++      // IB God: as many kids as pages means every kid is one page, so go straight to it instead of reading every kid before it.
++      if (count === kids.length) {
++        const kid = kids[pageIndex - currentPageIndex];
++        const obj = kid instanceof Ref ? await xref.fetchAsync(kid) : null;
++        if (obj instanceof Dict && isName(await obj.getAsync("Type"), "Page")) {
++          pageKidsCountCache.put(kid, 1);
++          pageIndexCache.put(kid, pageIndex);
++          return [obj, kid];
++        }
++      }
+       for (let last = kids.length - 1; last >= 0; last--) {
+         const lastKid = kids[last];
+         nodesToVisit.push(lastKid);
+@@ -47804,6 +47820,13 @@
+       if (!Array.isArray(kids)) {
+         throw new FormatError("Kids must be an array.");
+       }
++      // IB God: every kid is one page (see getPageDict), so the position in the list is the page count before it.
++      const position = kids.findIndex(kid => kid instanceof Ref && isRefsEqual(kid, ref));
++      if (position >= 0 && (await parent.getAsync("Count")) === kids.length) {
++        total += position;
++        ref = parentRef;
++        continue;
++      }
+       const kidPromises = [];
+       let found = false;
+       for (const kid of kids) {
