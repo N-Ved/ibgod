@@ -93,6 +93,14 @@ This covers search, topic materials, past papers, the textbook picker, saved ite
 returns "not found"). The planner only schedules papers the student can open. If FileBrowser's data cannot be read, IB
 God shows nothing rather than everything. The admin panel in Settings shows how many FileBrowser users and rules it read.
 
+## Opening books
+
+PDFs of 5 MB or more open in the app's own reader (`web/read.html`, pdf.js) instead of the browser's viewer. The browser's viewer
+downloads the whole book, often 200 MB or more, before it can jump to a page; the reader asks for only the parts of the file that hold the
+pages on screen. "Full file" in its toolbar opens the original in the browser's viewer (to print or save it). Links are unchanged:
+`/api/files/{id}/open#page=N` redirects to the reader, and `?raw=1` serves the file itself. `node tests/reader_ranges.mjs book.pdf`
+shows how much of a given PDF the reader has to fetch.
+
 ## My works (Language A and B)
 
 Each Language A / B subject page has a **My works** tab. Students add the texts they study (title, author, form, and
@@ -179,7 +187,7 @@ a network where Caddy is reachable.
 - Requests that change anything need a custom header and same-origin checks (plus Caddy's `same_origin_only`), so pages
   on sibling sites such as `view.n-ved.com` cannot act on a student's behalf.
 - Strict Content-Security-Policy (no inline or third-party scripts; the one UI library is vendored:
-  `web/vendor/preact-htm.js`, htm 3.1.1 + Preact, sha256 `72284e8e9079c87817145df1110f74e8a2aa040b2fc384922e18dfcb46fc1fd7`).
+  `web/vendor/preact-htm.js`, htm 3.1.1 + Preact, sha256 `72284e8e9079c87817145df1110f74e8a2aa040b2fc384922e18dfcb46fc1fd7`; the book reader's PDF library is `web/vendor/pdfjs`, pdfjs-dist 6.5.438).
 - Files are addressed by index id, never by path; HTML from the drive is never rendered on this origin.
 - Container: non-root, read-only root filesystem, all capabilities dropped, memory/process limits, no internet.
 - Each student sees only their own plan and progress, can export everything, and can delete it all.

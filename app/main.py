@@ -1260,8 +1260,11 @@ def mark_resource(rid: int, body: MarkIn, user: User = Depends(current_user)):
     return {"ok": True}
 
 
+READER_MIN_BYTES = 5_000_000  # smaller PDFs load quickly in the browser's own viewer
+
+
 @app.get("/api/files/{rid}/open")
-def open_file(rid: int, user: User = Depends(current_user)):
+def open_file(rid: int, request: Request, raw: bool = False, user: User = Depends(current_user)):
     with ro_for(user) as con:
         r = db.one(con, "SELECT id, path, ext, url_kind, title FROM resources r WHERE id=? AND visible(r.path)", (rid,))
     if not r:
@@ -1276,6 +1279,10 @@ def open_file(rid: int, user: User = Depends(current_user)):
         raise HTTPException(404, "File not found")
     ext = (r["ext"] or "").lower()
     name = re.sub(r'[\r\n"\\/]', " ", full.name)[:150]
+    # Browsers download a whole PDF before they can show page 500 of it. Big ones open in our reader, which fetches only the pages on screen
+    # through ?raw=1 (its own address, so a cached copy of the file is never mistaken for this redirect). The browser keeps any #page=N.
+    if ext == "pdf" and not raw and request.headers.get("sec-fetch-mode") == "navigate" and full.stat().st_size >= READER_MIN_BYTES:
+        return RedirectResponse(f"/read.html?id={rid}", status_code=302, headers={"Cache-Control": "no-store"})
     headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; object-src 'self'; frame-ancestors 'self'"}
     if ext in INLINE_TYPES:
         return FileResponse(full, media_type=INLINE_TYPES[ext], filename=name, content_disposition_type="inline", headers=headers)
@@ -1361,6 +1368,10 @@ def index():
 class CachedStatic(StaticFiles):
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
+        if path.startswith("vendor/pdfjs/"):
+            response.headers["Cache-Control"] = "private, max-age=86400"
+            if path == "vendor/pdfjs/pdf.worker.mjs":  # a worker runs under its own policy: this one decodes scanned pages with WebAssembly and fetches the file
+                response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
         response.headers.setdefault("Cache-Control", "no-cache")
         return response
 

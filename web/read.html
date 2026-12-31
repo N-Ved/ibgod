@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Book - IB God</title>
+<meta name="theme-color" content="#fcfcfa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<script src="/js/look.js"></script>
+<link rel="modulepreload" href="/vendor/pdfjs/pdf.mjs">
+<link rel="modulepreload" href="/vendor/pdfjs/web/pdf_viewer.mjs">
+<link rel="stylesheet" href="/vendor/pdfjs/web/pdf_viewer.css">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/read.css">
+</head>
+<body>
+<header class="bar">
+  <button id="contents" type="button" aria-expanded="false" aria-controls="outline" disabled>Contents</button>
+  <span id="title" class="title"></span>
+  <span class="group">
+    <button id="prev" type="button" aria-label="Previous page">&#8593;</button>
+    <input id="page" type="text" inputmode="numeric" aria-label="Page" autocomplete="off" value="1"><span id="pages" class="count"></span>
+    <button id="next" type="button" aria-label="Next page">&#8595;</button>
+  </span>
+  <span class="group">
+    <button id="out" type="button" aria-label="Zoom out">&minus;</button>
+    <button id="fit" type="button">Fit</button>
+    <button id="in" type="button" aria-label="Zoom in">+</button>
+  </span>
+  <button id="search" type="button" aria-expanded="false" aria-controls="findbar">Find</button>
+  <a id="whole" class="whole" title="Opens the whole file in the browser's own viewer, to print or save it">Full file</a>
+</header>
+<form id="findbar" class="findbar" hidden>
+  <input id="query" type="search" aria-label="Find in book" placeholder="Find in this book" autocomplete="off">
+  <button type="submit">Next</button><button id="findprev" type="button">Previous</button>
+  <span id="found" class="count" role="status"></span>
+</form>
+<div class="stage">
+  <nav id="outline" class="outline" aria-label="Contents" hidden></nav>
+  <div class="pane"><div id="container" class="container" tabindex="0"><div id="viewer" class="pdfViewer"></div></div>
+  <p id="message" class="message" role="status">Opening the book…</p></div>
+</div>
+<noscript><p class="message">The reader needs JavaScript to run.</p></noscript>
+<script type="module" src="/js/read.js"></script>
+</body>
+</html>
